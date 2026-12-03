@@ -2,6 +2,18 @@
 
 The project `invoka-agentic-market` under `martelaxes-projects` deploys `web/` (Next.js) and `api/` (FastAPI) together using Vercel Services. Run deployment commands from the repository root. The Next.js service receives the FastAPI binding as `API_URL`. Public ingress sends `/healthcheck`, `/services`, `/reports`, `/ens/records` and `/mcp` to Python. Next.js owns `/` and `/api/*`.
 
+## Current release
+
+| Item | Verified on December 3, 2026 |
+| --- | --- |
+| Production | [invoka-agentic-market.vercel.app](https://invoka-agentic-market.vercel.app) |
+| Protected Preview | [Preview deployment](https://invoka-agentic-market-ny7oqolsf-martelaxes-projects.vercel.app) |
+| Deployed source | `38fda66` on `deploy/vercel-demo` |
+| Production deployment ID | `dpl_HGfgYxhnQbCRdHBiG8qfNzvstLsn` |
+| Synthetic result | [Report c6dacf8437993f9e](https://invoka-agentic-market.vercel.app/reports/c6dacf8437993f9e) |
+
+Both deployments passed the browser and MCP checks below. The production alias passed in a signed-out browser. Deployments currently use manual source uploads or the linked CLI. The Vercel project has no Git integration.
+
 ## Demo mode
 
 - The public catalog serves `gcms-profile.labagents.eth`. The body-free HTTP endpoint `POST /services/gcms-profile/run-demo` and MCP tool `run_demo` analyze a bundled synthetic mzML sample. The report includes the input hash, analysis code hash, result hash and two integrated peaks near 1.5 and 3.5 minutes.
@@ -30,6 +42,8 @@ For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=laba
 5. Deploy the verified source via `vercel deploy --prod`. Repeat these checks on the production alias in a signed-out browser and record the deployment and commit. For a regression in production, use the prior working deployment in Vercel and rerun the same checks against the alias.
 
 ## ENS handoff
+
+The December 3 production dry run found 12 Sepolia record changes. The published records still need the ENS owner's signature.
 
 Once production passes, run the read-only diff from the repository root using the actual public origin.
 
