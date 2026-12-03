@@ -25,10 +25,33 @@ export const SERVICE_KEYS = [
 export const ensChain = process.env.ENS_CHAIN === "mainnet" ? mainnet : sepolia;
 export const parentName = (process.env.ENS_PARENT_NAME || "invoka.eth").toLowerCase();
 export const apiUrl = (process.env.API_URL || "http://localhost:8000").replace(/\/+$/, "");
+export const demoOnly = process.env.VERCEL === "1" || process.env.INVOKA_DEMO_ONLY === "1";
+
+function publicOrigin(): string {
+  const host = process.env.VERCEL_ENV === "production"
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+    : process.env.VERCEL_URL;
+  return new URL(process.env.PUBLIC_URL || (host ? `https://${host}` : apiUrl)).origin;
+}
+
+export function serviceEndpoint(value: string | null | undefined, path: string): string | null {
+  if (!value) return null;
+  if (!demoOnly) return /^https?:\/\//.test(value) ? value : null;
+  try {
+    const candidate = new URL(value);
+    if (candidate.origin !== publicOrigin() || candidate.pathname !== path
+      || candidate.search || candidate.hash || candidate.username || candidate.password) {
+      return null;
+    }
+    return `${apiUrl}${path}`;
+  } catch {
+    return null;
+  }
+}
 
 export const ensClient = createPublicClient({
   chain: ensChain,
-  transport: http(process.env.RPC_URL || undefined),
+  transport: http(process.env.RPC_URL || undefined, { timeout: 3500, retryCount: 0 }),
 });
 
 type Records = Record<string, string | null>;
@@ -41,7 +64,7 @@ export interface ServiceEntry {
   manifest: {
     title?: string;
     code_sha256?: string;
-    input?: { min_files: number; max_files: number };
+    input?: { mode?: "demo" | "upload"; min_files: number; max_files: number };
     endpoints?: { run: string; reports: string };
     payment?: { pay_to: string; amount: string } | null;
   } | null;
@@ -73,7 +96,9 @@ async function readRecords(name: string): Promise<Records> {
 async function getJson<T>(url: string | null | undefined): Promise<T | null> {
   if (!url || !/^https?:\/\//.test(url)) return null;
   try {
-    const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const res = await fetch(url, {
+      cache: "no-store", signal: AbortSignal.timeout(8000), redirect: demoOnly ? "error" : "follow",
+    });
     return res.ok ? ((await res.json()) as T) : null;
   } catch {
     return null;
@@ -99,7 +124,9 @@ function parseJson<T>(value: string | null | undefined): T | null {
 async function fromEns(): Promise<{ name: string; records: Records }[]> {
   const list = await readText(parentName, SERVICES_KEY);
   if (!list) return [];
-  const names = list.split(",").map((l) => `${l.trim()}.${parentName}`);
+  const labels = list.split(",").map((label) => label.trim()).filter(Boolean);
+  const names = labels.filter((label) => !demoOnly || label === "gcms-profile")
+    .map((label) => `${label}.${parentName}`);
   return Promise.all(names.map(async (name) => ({ name, records: await readRecords(name) })));
 }
 
@@ -114,36 +141,50 @@ export async function listServices(): Promise<{
   parent: string;
   chain: string;
   source: "ens" | "api";
+  demoOnly: boolean;
   services: ServiceEntry[];
 }> {
-  const ens = await fromEns();
+  let [ens, draft] = await Promise.all([fromEns(), demoOnly ? fromApi() : undefined]);
+  if (demoOnly) {
+    // Show the published record only when it describes this exact deployment.
+    ens = ens.filter(({ name, records }) => {
+      const expected = draft?.find((entry) => entry.name === name)?.records;
+      return expected && SERVICE_KEYS.every((key) => (records[key] || "") === (expected[key] || ""));
+    });
+  }
   const source = ens.length > 0 ? "ens" : "api";
-  const raw = ens.length > 0 ? ens : await fromApi();
+  const raw = ens.length > 0 ? ens : draft ?? await fromApi();
 
   const services = await Promise.all(
     raw.map(async ({ name, records }): Promise<ServiceEntry> => {
-      const manifest = await getJson<ServiceEntry["manifest"]>(records["agent-endpoint[web]"]);
-      const reports = await getJson<{ stats: { runs: number; last_run_at: string | null } }>(
-        records[`${RECORD_PREFIX}.reports`],
-      );
+      const label = name.split(".")[0];
+      const path = `/services/${label}`;
+      const [manifest, reports] = await Promise.all([
+        getJson<ServiceEntry["manifest"]>(serviceEndpoint(records["agent-endpoint[web]"], path)),
+        getJson<{ stats: { runs: number; last_run_at: string | null } }>(
+          serviceEndpoint(records[`${RECORD_PREFIX}.reports`], `${path}/reports`),
+        ),
+      ]);
       const codeOnEns = records[`${RECORD_PREFIX}.code`];
       const address = source === "ens" ? await readAddress(name) : manifest?.payment?.pay_to ?? null;
       const payTo = manifest?.payment?.pay_to;
       return {
         address,
-        price: records[`${RECORD_PREFIX}.price`] ?? null,
+        price: records[`${RECORD_PREFIX}.price`] || null,
         payment: parseJson<ServiceEntry["payment"]>(records[`${RECORD_PREFIX}.payment`]),
         payeeMismatch: Boolean(payTo && address && payTo.toLowerCase() !== address.toLowerCase()),
         name,
-        label: name.split(".")[0],
+        label,
         onEns: source === "ens",
         records,
         manifest,
         trackRecord: reports?.stats ?? null,
         codeMatchesEns:
-          manifest?.code_sha256 && codeOnEns ? manifest.code_sha256 === codeOnEns : null,
+          source === "ens" && manifest?.code_sha256 && codeOnEns
+            ? manifest.code_sha256 === codeOnEns
+            : null,
       };
     }),
   );
-  return { parent: parentName, chain: ensChain.name, source, services };
+  return { parent: parentName, chain: ensChain.name, source, demoOnly, services };
 }

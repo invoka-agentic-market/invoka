@@ -1,0 +1,29 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "web",
+      "framework": "nextjs",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "analysis",
+          "format": "url",
+          "env": "API_URL"
+        }
+      ]
+    },
+    "analysis": {
+      "root": "api",
+      "framework": "fastapi"
+    }
+  },
+  "rewrites": [
+    { "source": "/healthcheck", "destination": { "service": "analysis" } },
+    { "source": "/services/:path*", "destination": { "service": "analysis" } },
+    { "source": "/reports/:path*", "destination": { "service": "analysis" } },
+    { "source": "/ens/records", "destination": { "service": "analysis" } },
+    { "source": "/mcp", "destination": { "service": "analysis" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}

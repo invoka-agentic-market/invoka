@@ -6,20 +6,23 @@ import contextlib
 import logging
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlparse
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
+from vercel.blob import BlobError
 
 from app.config import get_settings
+from app.demo import demo_reports, read_demo, run_demo
 from app.mcp_server import mcp
 from app.payments import PaymentRequired
 from app.reports import list_reports, load_report, load_result_path, stats
 from app.runner import execute, execute_from_urls, safe_filename, temp_path
-from app.services import SERVICES, Service, ens_records, manifest, payment_info, validate_file_count
+from app.services import Service, available_services, ens_records, manifest, payment_info, validate_file_count
 
 logging.basicConfig(
     level=logging.INFO,
@@ -30,15 +33,17 @@ logger = logging.getLogger("invoka-api")
 _settings = get_settings()
 _local_hosts = ["127.0.0.1", "localhost", "[::1]"]
 _local_hosts += [f"{h}:*" for h in _local_hosts]
+_public_host = urlparse(_settings.public_url).netloc
+_allowed_hosts = [*_settings.mcp_allowed_hosts, _public_host]
 mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp",
     stateless_http=True,
     json_response=True,
     transport_security=TransportSecuritySettings(
         # DNS-rebinding protection: only these Host headers may call /mcp.
-        allowed_hosts=_local_hosts + _settings.mcp_allowed_hosts,
+        allowed_hosts=_local_hosts + _allowed_hosts,
         allowed_origins=[f"http://{h}" for h in _local_hosts]
-        + [f"https://{h}" for h in _settings.mcp_allowed_hosts],
+        + [f"https://{h}" for h in _allowed_hosts],
     ),
 )
 
@@ -64,6 +69,18 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def restrict_demo_inputs(request: Request, call_next) -> Response:
+    # Refuse file routes before FastAPI attempts to parse their request bodies.
+    path = request.url.path.rstrip("/")
+    if (
+        request.method == "POST" and get_settings().demo_only
+        and path.startswith("/services/") and path.rsplit("/", 1)[-1] in {"run", "run-from-urls"}
+    ):
+        return JSONResponse(status_code=403, content={"detail": "Use the bundled sample at /services/gcms-profile/run-demo."})
+    return await call_next(request)
+
+
 class RunFromUrlsRequest(BaseModel):
     file_urls: list[str] = Field(min_length=1)
     noise_threshold_percent: float | None = None
@@ -78,8 +95,14 @@ async def payment_required(_, exc: PaymentRequired) -> JSONResponse:
     return JSONResponse(status_code=402, content={"detail": str(exc), "payment": exc.requirements})
 
 
+@app.exception_handler(BlobError)
+async def demo_storage_unavailable(_: Request, exc: BlobError) -> JSONResponse:
+    logger.warning("Demo storage error: %s", type(exc).__name__)
+    return JSONResponse(status_code=503, content={"detail": "Demo report storage is temporarily unavailable."})
+
+
 def _service(label: str) -> Service:
-    service = SERVICES.get(label)
+    service = available_services(get_settings()).get(label)
     if service is None:
         raise HTTPException(status_code=404, detail=f"Unknown service '{label}'.")
     return service
@@ -93,7 +116,7 @@ async def healthcheck() -> dict[str, str]:
 @app.get("/services")
 async def services() -> list[dict[str, Any]]:
     settings = get_settings()
-    return [manifest(s, settings) for s in SERVICES.values()]
+    return [manifest(s, settings) for s in available_services(settings).values()]
 
 
 @app.get("/services/{label}")
@@ -112,8 +135,19 @@ async def service_quote(label: str) -> dict[str, Any]:
 async def service_reports(label: str, limit: int = 50) -> dict[str, Any]:
     service = _service(label)
     settings = get_settings()
+    if settings.demo_only:
+        return await demo_reports(settings)
     all_reports = list_reports(settings, label=service.label, limit=None)
     return {"stats": stats(all_reports), "reports": all_reports[: max(1, min(limit, 200))]}
+
+
+@app.post("/services/{label}/run-demo")
+async def run_bundled_sample(label: str) -> dict[str, Any]:
+    settings = get_settings()
+    if not settings.demo_only:
+        raise HTTPException(status_code=404, detail="The bundled sample is available in demo mode.")
+    _service(label)
+    return await run_demo(settings)
 
 
 @app.post("/services/{label}/run")
@@ -174,15 +208,26 @@ async def run_from_urls(label: str, body: RunFromUrlsRequest) -> dict[str, Any]:
 
 @app.get("/reports/{report_id}")
 async def report(report_id: str) -> dict[str, Any]:
-    found = load_report(get_settings(), report_id)
+    settings = get_settings()
+    if settings.demo_only:
+        bundle = await read_demo(settings, report_id)
+        found = bundle["report"] if bundle else None
+    else:
+        found = load_report(settings, report_id)
     if found is None:
         raise HTTPException(status_code=404, detail="Report not found.")
     return found
 
 
 @app.get("/reports/{report_id}/result")
-async def report_result(report_id: str) -> FileResponse:
-    path = load_result_path(get_settings(), report_id)
+async def report_result(report_id: str) -> Response:
+    settings = get_settings()
+    if settings.demo_only:
+        bundle = await read_demo(settings, report_id)
+        if bundle is None:
+            raise HTTPException(status_code=404, detail="Result not found.")
+        return JSONResponse(bundle["result"])
+    path = load_result_path(settings, report_id)
     if path is None:
         raise HTTPException(status_code=404, detail="Result not found.")
     return FileResponse(path, media_type="application/json")

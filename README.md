@@ -2,6 +2,8 @@
 
 **Call any service by its ENS name.**
 
+The [Vercel deployment runbook](docs/deployment.md) covers the public synthetic sample, Preview and Production checks, and the ENS publishing handoff. See [AGENTS.md](AGENTS.md) for repository ownership and verification.
+
 *Invoka* comes from the Latin *invoca*, "call upon": you invoke a service by its name.
 
 Every service has its own ENS name, for example `gcms-profile.invoka.eth`.
@@ -79,7 +81,7 @@ Checked on December 3, 2026:
 - `describe` reads the track record from the `xyz.invoka.reports` URL and confirms the running code matches the hash on ENS.
 - A second `publish-records --dry-run` finds 0 records to write.
 
-The records currently point to `http://localhost:8000`, so the services can only be run on the machine that hosts the API. Deploy the API and publish again to make them callable by anyone.
+The existing records point to `http://localhost:8000`. The [ENS handoff](docs/deployment.md#ens-handoff) covers the owner-signed update for the public profile demo.
 
 ## Repository layout
 

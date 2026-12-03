@@ -31,6 +31,7 @@ interface ServicesResponse {
   parent: string;
   chain: string;
   source: "ens" | "api";
+  demoOnly: boolean;
   services: ServiceEntry[];
   error?: string;
 }
@@ -91,6 +92,7 @@ export default function HomePage() {
         parent: "",
         chain: "",
         source: "api",
+        demoOnly: false,
         services: [],
         error: err instanceof Error ? err.message : "Could not load services.",
       });
@@ -110,6 +112,7 @@ export default function HomePage() {
   const minFiles = service?.manifest?.input?.min_files ?? 1;
   const maxFiles = service?.manifest?.input?.max_files ?? 10;
   const fileCountOk = files.length >= minFiles && files.length <= maxFiles;
+  const demoOnly = directory?.demoOnly === true;
 
   const pickFiles = (list: FileList | null) => {
     if (!list) return;
@@ -145,11 +148,11 @@ export default function HomePage() {
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!service) return;
-    if (!fileCountOk) {
+    if (!demoOnly && !fileCountOk) {
       setError(`${service.name} needs ${minFiles === maxFiles ? minFiles : `${minFiles}–${maxFiles}`} file(s).`);
       return;
     }
-    if (!signedIn) {
+    if (!demoOnly && !signedIn) {
       setError("Connect and sign in with your wallet first.");
       return;
     }
@@ -159,13 +162,17 @@ export default function HomePage() {
     setReport(null);
     const started = performance.now();
     try {
-      const paymentTx = isPaid ? await pay(service) : null;
       setStep("Running the analysis…");
-      const form = new FormData();
-      if (paymentTx) form.append("payment_tx", paymentTx);
-      for (const file of files) form.append("files", file);
-      const noise = Number.parseFloat(noiseThreshold);
-      form.append("noise_threshold_percent", Number.isFinite(noise) ? String(noise) : "2.5");
+      let form: FormData | undefined;
+      if (!demoOnly) {
+        const paymentTx = isPaid ? await pay(service) : null;
+        setStep("Running the analysis…");
+        form = new FormData();
+        if (paymentTx) form.append("payment_tx", paymentTx);
+        for (const file of files) form.append("files", file);
+        const noise = Number.parseFloat(noiseThreshold);
+        form.append("noise_threshold_percent", Number.isFinite(noise) ? String(noise) : "2.5");
+      }
 
       const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, {
         method: "POST",
@@ -196,7 +203,9 @@ export default function HomePage() {
           </p>
         </div>
         <div className="flex flex-col items-end gap-2">
-        <WalletBar onSession={setSession} refreshKey={walletRefresh} />
+        {directory?.demoOnly === false && !directory.error && (
+          <WalletBar onSession={setSession} refreshKey={walletRefresh} />
+        )}
         {directory && !directory.error && (
           <div className="text-xs text-gray-400 text-right">
             <div>
@@ -207,7 +216,7 @@ export default function HomePage() {
               {directory.source === "ens" ? (
                 <Badge ok>read from ENS</Badge>
               ) : (
-                <Badge ok={false}>not on ENS yet: showing the records the API would publish</Badge>
+                <Badge ok={false}>Showing draft ENS records from the API</Badge>
               )}
             </div>
           </div>
@@ -217,7 +226,7 @@ export default function HomePage() {
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wide">1. Pick a service</h2>
+          <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wide">Service directory</h2>
           <button type="button" onClick={loadServices} className="text-xs text-blue-400 hover:text-blue-300">
             {loadingServices ? "Loading…" : "Refresh"}
           </button>
@@ -254,7 +263,7 @@ export default function HomePage() {
               <div className="flex flex-wrap gap-1.5 mt-3">
                 <Badge ok={s.payeeMismatch ? false : null}>{s.price ?? "free"}</Badge>
                 <Badge ok={s.trackRecord ? s.trackRecord.runs > 0 : null}>
-                  {s.trackRecord ? `${s.trackRecord.runs} run(s)` : "no reports"}
+                  {s.trackRecord ? `${s.trackRecord.runs} report(s)` : "no reports"}
                 </Badge>
                 <Badge ok={s.codeMatchesEns}>
                   {s.codeMatchesEns === null ? "code unchecked" : s.codeMatchesEns ? "code matches ENS" : "code differs from ENS"}
@@ -267,7 +276,7 @@ export default function HomePage() {
         {service && (
           <details className="bg-gray-900 border border-gray-800 rounded-xl">
             <summary className="cursor-pointer px-4 py-3 text-xs text-gray-300">
-              ENS records of <span className="font-mono">{service.name}</span>
+              {service.onEns ? "Published" : "Draft"} ENS records for <span className="font-mono">{service.name}</span>
             </summary>
             <table className="w-full text-xs">
               <tbody>
@@ -283,8 +292,23 @@ export default function HomePage() {
         )}
       </section>
 
+      {demoOnly ? (
+        <form onSubmit={handleRun} className="bg-gray-900 border border-gray-800 rounded-xl p-6 space-y-4">
+          <h2 className="text-lg font-semibold text-white">Profile a synthetic GC-MS sample</h2>
+          <p className="text-sm text-gray-400">
+            View the chromatogram, integrated peaks and a report with the sample, analysis code and result hashes.
+          </p>
+          <button
+            type="submit"
+            disabled={isRunning || !service?.manifest}
+            className="py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 disabled:text-gray-400 text-white font-semibold text-sm"
+          >
+            {isRunning ? "Running analysis…" : "Run demo sample"}
+          </button>
+        </form>
+      ) : directory && !directory.error && (
       <form onSubmit={handleRun} className="bg-gray-900 border border-gray-800 rounded-xl p-6 space-y-6">
-        <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wide">2. Upload data and run</h2>
+        <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wide">Upload data and run</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="md:col-span-2">
             <label
@@ -373,7 +397,7 @@ export default function HomePage() {
             Payment goes to <span className="font-mono">{service.name}</span> ({service.address}), the address on its ENS name.
           </p>
         )}
-      </form>
+      </form>)}
 
       {error && (
         <div className="bg-red-950/60 border border-red-800 text-red-200 rounded-xl p-4 text-sm">

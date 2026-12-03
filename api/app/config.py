@@ -24,6 +24,9 @@ class Settings:
     ens_parent_name: str = "invoka.eth"
     ens_chain: str = "sepolia"
     reports_dir: Path = Path("data/reports")
+    demo_only: bool = False
+    hosted_demo: bool = False
+    demo_storage_prefix: str = "preview"
     # Extra Host headers accepted by the MCP endpoint (localhost is always allowed).
     mcp_allowed_hosts: list[str] = field(default_factory=list)
     max_download_mb: int = 500
@@ -44,16 +47,25 @@ class Settings:
 
     @property
     def payments_enabled(self) -> bool:
-        return bool(self.payee_address)
+        return bool(self.payee_address) and not self.demo_only
 
 
 def get_settings() -> Settings:
+    hosted = os.getenv("VERCEL") == "1"
+    production = os.getenv("VERCEL_ENV") == "production"
+    hostname = (
+        os.getenv("VERCEL_PROJECT_PRODUCTION_URL") if production else os.getenv("VERCEL_URL")
+    )
+    public_url = os.getenv("PUBLIC_URL") or (f"https://{hostname}" if hosted and hostname else "http://localhost:8000")
     return Settings(
         port=int(os.getenv("PORT", "8000")),
-        public_url=os.getenv("PUBLIC_URL", "http://localhost:8000").rstrip("/"),
+        public_url=public_url.rstrip("/"),
         ens_parent_name=os.getenv("ENS_PARENT_NAME", "invoka.eth").strip().lower(),
         ens_chain=os.getenv("ENS_CHAIN", "sepolia"),
         reports_dir=Path(os.getenv("REPORTS_DIR", "data/reports")),
+        demo_only=hosted or os.getenv("INVOKA_DEMO_ONLY") == "1",
+        hosted_demo=hosted,
+        demo_storage_prefix="production" if production else "preview",
         mcp_allowed_hosts=_csv(os.getenv("MCP_ALLOWED_HOSTS", "")),
         max_download_mb=int(os.getenv("MAX_DOWNLOAD_MB", "500")),
         mona_api_url=os.getenv(

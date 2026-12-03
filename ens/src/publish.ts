@@ -71,7 +71,7 @@ export async function publish({ dryRun = false } = {}): Promise<void> {
   const changes: { name: string; key: string; value: string }[] = [];
   for (const { name, records } of wanted) {
     for (const [key, value] of Object.entries(records)) {
-      if ((await readText(name, key)) !== value) changes.push({ name, key, value });
+      if (((await readText(name, key)) ?? "") !== value) changes.push({ name, key, value });
     }
   }
   // addr records: the wallet that gets paid when someone pays this ENS name.
