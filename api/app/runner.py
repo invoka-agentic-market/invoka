@@ -48,6 +48,7 @@ async def _analyze(
     noise_threshold_percent: float,
     settings: Settings,
     payment: dict[str, Any] | None,
+    goal: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     inputs = [
         {"name": name, "sha256": file_sha256(path), "bytes": path.stat().st_size}
@@ -60,7 +61,7 @@ async def _analyze(
         service_label=service.label,
         code_sha256=code_sha256(),
         inputs=inputs,
-        params={"noise_threshold_percent": noise_threshold_percent},
+        params={"noise_threshold_percent": noise_threshold_percent, "goal": (goal or "")[:2000]},
         output=output,
         summary=summarize(output),
         payment=payment,
@@ -76,12 +77,13 @@ async def execute(
     settings: Settings,
     payment_tx: str | None = None,
     payer: str | None = None,
+    goal: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Charge, run the service on local files and save its report. Returns (report, output)."""
     validate_file_count(service, len(paths))
     payment = await charge(service, settings, payment_tx, payer)
     try:
-        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment)
+        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment, goal)
     except Exception:
         if payment:
             release(settings, payment["tx"])
@@ -95,6 +97,7 @@ async def execute_from_urls(
     settings: Settings,
     payment_tx: str | None = None,
     payer: str | None = None,
+    goal: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Charge first (so unpaid calls download nothing), then download, run, clean up."""
     validate_file_count(service, len(file_urls))
@@ -111,7 +114,7 @@ async def execute_from_urls(
                 await download_file(
                     client, url, path, settings.max_download_mb * 1024 * 1024
                 )
-        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment)
+        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment, goal)
     except Exception:
         if payment:
             release(settings, payment["tx"])

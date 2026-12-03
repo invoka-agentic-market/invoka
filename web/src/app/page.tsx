@@ -1,11 +1,22 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseUnits } from "viem";
 import { sepolia } from "wagmi/chains";
 import { useConnection, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
+import { Markdown } from "@/components/Markdown";
 import { WalletBar, type Session } from "@/components/WalletBar";
+import {
+  Card,
+  Pill,
+  Spinner,
+  Stepper,
+  Timeline,
+  friendlyError,
+  short,
+  type StepState,
+} from "@/components/ui";
 import { erc20Abi } from "@/lib/wagmi";
 import type { GcmsApiResponse } from "@/types/gcms";
 
@@ -46,38 +57,54 @@ interface Report {
   payment: { tx: string; from: string; amount: string; symbol: string } | null;
 }
 
-const short = (hash?: string | null) => (hash ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : "—");
-
-function Badge({ ok, children }: { ok: boolean | null; children: React.ReactNode }) {
-  const tone =
-    ok === null
-      ? "bg-gray-800 text-gray-400 border-gray-700"
-      : ok
-        ? "bg-emerald-950 text-emerald-300 border-emerald-800"
-        : "bg-amber-950 text-amber-300 border-amber-800";
-  return <span className={`text-[11px] px-2 py-0.5 rounded-full border ${tone}`}>{children}</span>;
+interface AiReport {
+  markdown: string;
+  model: string;
+  sha256: string;
 }
 
+type Phase = "idle" | "paying" | "confirming" | "running" | "done" | "error";
+type AiPhase = "idle" | "writing" | "done" | "error";
+type Tab = "ai" | "data" | "receipt";
+
+const etherscanTx = (tx: string) => `https://sepolia.etherscan.io/tx/${tx}`;
+const fileRule = (min: number, max: number) => (min === max ? `${min} file` : `${min}–${max} files`);
+const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+
 export default function HomePage() {
+  // Directory of services (from ENS)
   const [directory, setDirectory] = useState<ServicesResponse | null>(null);
   const [loadingServices, setLoadingServices] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
+
+  // Order
   const [files, setFiles] = useState<File[]>([]);
+  const [goal, setGoal] = useState("");
   const [noiseThreshold, setNoiseThreshold] = useState("2.5");
-  const [isRunning, setIsRunning] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  // Run state
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [paymentTx, setPaymentTx] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [result, setResult] = useState<GcmsApiResponse | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [step, setStep] = useState<string | null>(null);
-  const [walletRefresh, setWalletRefresh] = useState(0);
+  const [aiPhase, setAiPhase] = useState<AiPhase>("idle");
+  const [aiReport, setAiReport] = useState<AiReport | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("ai");
   // A payment that was made but not used (the run failed): reuse it on retry.
   const [unusedPayment, setUnusedPayment] = useState<{ service: string; tx: string } | null>(null);
+
+  // Wallet
+  const [session, setSession] = useState<Session | null>(null);
+  const [walletRefresh, setWalletRefresh] = useState(0);
   const { address, chainId } = useConnection();
   const { writeContractAsync } = useWriteContract();
   const { switchChainAsync } = useSwitchChain();
   const publicClient = usePublicClient({ chainId: sepolia.id });
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const loadServices = useCallback(async () => {
     setLoadingServices(true);
@@ -87,13 +114,7 @@ export default function HomePage() {
       setDirectory(data);
       setSelected((prev) => prev ?? data.services?.[0]?.name ?? null);
     } catch (err) {
-      setDirectory({
-        parent: "",
-        chain: "",
-        source: "api",
-        services: [],
-        error: err instanceof Error ? err.message : "Could not load services.",
-      });
+      setDirectory({ parent: "", chain: "", source: "api", services: [], error: friendlyError(err) });
     } finally {
       setLoadingServices(false);
     }
@@ -110,315 +131,640 @@ export default function HomePage() {
   const minFiles = service?.manifest?.input?.min_files ?? 1;
   const maxFiles = service?.manifest?.input?.max_files ?? 10;
   const fileCountOk = files.length >= minFiles && files.length <= maxFiles;
-
-  const pickFiles = (list: FileList | null) => {
-    if (!list) return;
-    setFiles(Array.from(list));
-    setError(null);
-  };
-
   const isPaid = Boolean(service?.price && service?.payment);
   const signedIn = Boolean(session && address && session.address === address.toLowerCase());
+  const busy = phase === "paying" || phase === "confirming" || phase === "running";
+  const alreadyPaid = Boolean(service && unusedPayment?.service === service.name);
+
+  const addFiles = (list: FileList | null) => {
+    if (!list) return;
+    const incoming = Array.from(list).filter((f) => /\.mzml(\.gz)?$/i.test(f.name));
+    if (incoming.length < list.length) setError("Only .mzML and .mzML.gz files are accepted.");
+    else setError(null);
+    setFiles((prev) => {
+      const names = new Set(prev.map((f) => f.name));
+      return [...prev, ...incoming.filter((f) => !names.has(f.name))];
+    });
+  };
+
+  const resetRun = () => {
+    setPhase("idle");
+    setPaymentTx(null);
+    setError(null);
+    setReport(null);
+    setResult(null);
+    setElapsedMs(null);
+    setAiPhase("idle");
+    setAiReport(null);
+    setAiError(null);
+  };
+
+  const newAnalysis = () => {
+    resetRun();
+    setFiles([]);
+    setGoal("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   /** Send the price from the wallet to the service's ENS address. Returns the tx hash. */
   const pay = async (s: ServiceEntry): Promise<string> => {
     if (unusedPayment?.service === s.name) return unusedPayment.tx;
     if (!s.payment || !s.price || !s.address) throw new Error(`${s.name} has no price or address on ENS.`);
-    if (s.payeeMismatch) throw new Error("The API's payee differs from the ENS address. Not paying.");
+    if (s.payeeMismatch) throw new Error("The service's payee differs from its ENS address, so Invoka will not pay it.");
     if (chainId !== sepolia.id) await switchChainAsync({ chainId: sepolia.id });
-    setStep(`Confirm the payment of ${s.price} in your wallet…`);
-    const amount = parseUnits(s.price.split(" ")[0], s.payment.decimals);
+    setPhase("paying");
     const hash = await writeContractAsync({
       address: s.payment.token,
       abi: erc20Abi,
       functionName: "transfer",
-      args: [s.address as `0x${string}`, amount],
+      args: [s.address as `0x${string}`, parseUnits(s.price.split(" ")[0], s.payment.decimals)],
       chainId: sepolia.id,
     });
-    setStep("Waiting for the payment to be confirmed on Sepolia…");
+    setPaymentTx(hash);
+    setPhase("confirming");
     await publicClient?.waitForTransactionReceipt({ hash });
     setUnusedPayment({ service: s.name, tx: hash });
     setWalletRefresh((n) => n + 1);
     return hash;
   };
 
-  const handleRun = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!service) return;
-    if (!fileCountOk) {
-      setError(`${service.name} needs ${minFiles === maxFiles ? minFiles : `${minFiles}–${maxFiles}`} file(s).`);
-      return;
+  /** Ask for the AI-written report of a finished run. */
+  const writeAiReport = async (reportId: string) => {
+    setAiPhase("writing");
+    setAiError(null);
+    try {
+      const res = await fetch(`/api/ai-report?id=${reportId}`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.error || `AI report failed (${res.status})`);
+      setAiReport(data as AiReport);
+      setAiPhase("done");
+    } catch (err) {
+      setAiError(friendlyError(err));
+      setAiPhase("error");
     }
-    if (!signedIn) {
-      setError("Connect and sign in with your wallet first.");
-      return;
-    }
-    setIsRunning(true);
-    setError(null);
-    setResult(null);
-    setReport(null);
+  };
+
+  const handleRun = async () => {
+    if (!service || !signedIn || !fileCountOk || busy) return;
+    resetRun();
     const started = performance.now();
     try {
-      const paymentTx = isPaid ? await pay(service) : null;
-      setStep("Running the analysis…");
+      const tx = isPaid ? await pay(service) : null;
+      setPaymentTx(tx);
+      setPhase("running");
       const form = new FormData();
-      if (paymentTx) form.append("payment_tx", paymentTx);
+      if (tx) form.append("payment_tx", tx);
+      if (goal.trim()) form.append("goal", goal.trim());
       for (const file of files) form.append("files", file);
       const noise = Number.parseFloat(noiseThreshold);
       form.append("noise_threshold_percent", Number.isFinite(noise) ? String(noise) : "2.5");
 
-      const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, {
-        method: "POST",
-        body: form,
-      });
+      const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || data.error || `Request failed (${res.status})`);
       setUnusedPayment(null);
       setReport(data.report as Report);
       setResult(data.result as GcmsApiResponse);
       setElapsedMs(Math.round(performance.now() - started));
+      setPhase("done");
+      setTab("ai");
       void loadServices();
+      void writeAiReport((data.report as Report).id);
+      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
     } catch (err) {
-      setError(err instanceof Error ? err.message.split("\n")[0] : "Run failed.");
-    } finally {
-      setIsRunning(false);
-      setStep(null);
+      setError(friendlyError(err));
+      setPhase("error");
     }
   };
 
+  // ---------- derived UI state ----------
+  const steps = [
+    { label: "Sign in", done: signedIn },
+    { label: "Choose service & data", done: Boolean(service && fileCountOk) || phase === "done" },
+    { label: "Pay & run", done: phase === "done" },
+    { label: "Report", done: aiPhase === "done" },
+  ];
+
+  const paymentState: StepState = !isPaid
+    ? "skipped"
+    : paymentTx && phase !== "paying" && phase !== "confirming"
+      ? "done"
+      : phase === "paying" || phase === "confirming"
+        ? "active"
+        : phase === "error" && !paymentTx
+          ? "error"
+          : "todo";
+  const analysisState: StepState =
+    phase === "running" ? "active" : phase === "done" ? "done" : phase === "error" && paymentState !== "error" ? "error" : "todo";
+  const aiState: StepState =
+    aiPhase === "writing" ? "active" : aiPhase === "done" ? "done" : aiPhase === "error" ? "error" : "todo";
+
+  const buttonLabel = busy
+    ? phase === "paying"
+      ? "Confirm in your wallet…"
+      : phase === "confirming"
+        ? "Confirming payment…"
+        : "Running analysis…"
+    : !signedIn
+      ? "Sign in to continue"
+      : !service
+        ? "Choose a service"
+        : !fileCountOk
+          ? `Add ${fileRule(minFiles, maxFiles)}`
+          : isPaid
+            ? alreadyPaid
+              ? "Retry (already paid)"
+              : `Pay ${service.price} & run`
+            : "Run analysis";
+
   return (
-    <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
-      <header className="border-b border-gray-800 pb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Invoka</h1>
-          <p className="text-sm text-gray-400 mt-1">
-            Call any service by its ENS name.
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-2">
-        <WalletBar onSession={setSession} refreshKey={walletRefresh} />
-        {directory && !directory.error && (
-          <div className="text-xs text-gray-400 text-right">
-            <div>
-              Services under <span className="font-mono text-gray-200">{directory.parent}</span> on{" "}
-              {directory.chain}
+    <div className="min-h-screen">
+      {/* Header */}
+      <header className="sticky top-0 z-20 border-b border-gray-800/80 bg-gray-950/85 backdrop-blur">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-blue-500 to-emerald-400 flex items-center justify-center font-bold text-gray-950">
+              i
             </div>
-            <div className="mt-0.5">
-              {directory.source === "ens" ? (
-                <Badge ok>read from ENS</Badge>
-              ) : (
-                <Badge ok={false}>not on ENS yet: showing the records the API would publish</Badge>
-              )}
+            <div>
+              <div className="text-base font-bold text-white leading-tight">Invoka</div>
+              <div className="text-[11px] text-gray-400 leading-tight">Call any service by its ENS name</div>
             </div>
           </div>
-        )}
+          <WalletBar onSession={setSession} refreshKey={walletRefresh} />
         </div>
       </header>
 
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wide">1. Pick a service</h2>
-          <button type="button" onClick={loadServices} className="text-xs text-blue-400 hover:text-blue-300">
-            {loadingServices ? "Loading…" : "Refresh"}
-          </button>
-        </div>
+      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        <Stepper steps={steps} />
 
-        {directory?.error && (
-          <div className="text-sm text-red-300 bg-red-950/50 border border-red-900 rounded-lg p-3">
-            {directory.error}
-          </div>
-        )}
-        {!loadingServices && directory && directory.services.length === 0 && !directory.error && (
-          <div className="text-sm text-gray-400 bg-gray-900 border border-gray-800 rounded-lg p-4">
-            No services found on ENS and the API is unreachable. Start the API or publish the records.
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {directory?.services.map((s) => (
-            <button
-              key={s.name}
-              type="button"
-              onClick={() => {
-                setSelected(s.name);
-                setError(null);
-              }}
-              className={`text-left rounded-xl border p-4 transition-colors ${
-                s.name === selected
-                  ? "border-blue-500 bg-blue-950/30"
-                  : "border-gray-800 bg-gray-900 hover:border-gray-600"
-              }`}
-            >
-              <div className="font-mono text-sm text-white break-all">{s.name}</div>
-              <p className="text-xs text-gray-400 mt-2 line-clamp-3">{s.records.description}</p>
-              <div className="flex flex-wrap gap-1.5 mt-3">
-                <Badge ok={s.payeeMismatch ? false : null}>{s.price ?? "free"}</Badge>
-                <Badge ok={s.trackRecord ? s.trackRecord.runs > 0 : null}>
-                  {s.trackRecord ? `${s.trackRecord.runs} run(s)` : "no reports"}
-                </Badge>
-                <Badge ok={s.codeMatchesEns}>
-                  {s.codeMatchesEns === null ? "code unchecked" : s.codeMatchesEns ? "code matches ENS" : "code differs from ENS"}
-                </Badge>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          {/* Left: services + data */}
+          <div className="lg:col-span-2 space-y-6">
+            <Card className="p-5 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white">Choose a service</h2>
+                  {directory && !directory.error && (
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Found under <span className="font-mono text-gray-300">{directory.parent}</span> on{" "}
+                      {directory.chain}{" "}
+                      {directory.source === "ens" ? (
+                        <Pill tone="good">read from ENS</Pill>
+                      ) : (
+                        <Pill tone="warn">not published on ENS yet</Pill>
+                      )}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={loadServices}
+                  className="text-xs text-gray-400 hover:text-white flex items-center gap-1.5"
+                >
+                  {loadingServices && <Spinner className="h-3 w-3" />} Refresh
+                </button>
               </div>
-            </button>
-          ))}
-        </div>
 
-        {service && (
-          <details className="bg-gray-900 border border-gray-800 rounded-xl">
-            <summary className="cursor-pointer px-4 py-3 text-xs text-gray-300">
-              ENS records of <span className="font-mono">{service.name}</span>
-            </summary>
-            <table className="w-full text-xs">
-              <tbody>
-                {Object.entries(service.records).map(([key, value]) => (
-                  <tr key={key} className="border-t border-gray-800 align-top">
-                    <td className="px-4 py-2 font-mono text-gray-400 whitespace-nowrap">{key}</td>
-                    <td className="px-4 py-2 font-mono text-gray-200 break-all">{value ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
-        )}
-      </section>
+              {directory?.error && <p className="text-sm text-red-300">{directory.error}</p>}
+              {loadingServices && !directory && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-36 rounded-xl bg-gray-800/40 animate-pulse" />
+                  ))}
+                </div>
+              )}
+              {!loadingServices && directory && directory.services.length === 0 && !directory.error && (
+                <p className="text-sm text-gray-400">
+                  No services found. Start the API or publish the records with <code>pnpm publish-records</code>.
+                </p>
+              )}
 
-      <form onSubmit={handleRun} className="bg-gray-900 border border-gray-800 rounded-xl p-6 space-y-6">
-        <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wide">2. Upload data and run</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="md:col-span-2">
-            <label
-              htmlFor="mzml-input"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                pickFiles(e.dataTransfer.files);
-              }}
-              className="flex flex-col items-center justify-center w-full h-40 border-2 border-dashed border-gray-700 hover:border-blue-500 rounded-xl bg-gray-950/60 cursor-pointer transition-colors p-4 text-center"
-            >
-              <p className="text-sm font-semibold text-blue-400">
-                {files.length > 0
-                  ? `${files.length} file${files.length > 1 ? "s" : ""} selected (click or drop to replace)`
-                  : "Click or drop .mzML / .mzML.gz files here"}
-              </p>
-              <p className="text-xs text-gray-500 mt-1">
-                {service
-                  ? `${service.label} takes ${minFiles === maxFiles ? minFiles : `${minFiles}–${maxFiles}`} file(s).`
-                  : "Pick a service first."}
-              </p>
-              <input
-                id="mzml-input"
-                type="file"
-                accept=".mzml,.mzML,.gz"
-                multiple
-                onChange={(e) => pickFiles(e.target.files)}
-                className="hidden"
-              />
-            </label>
-            {files.length > 0 && (
-              <div className="mt-3 flex items-center justify-between gap-2 bg-gray-950/70 border border-gray-800 rounded-lg px-3 py-2">
-                <ul className="text-xs text-gray-300 space-y-0.5">
-                  {files.map((f, idx) => (
-                    <li key={`${f.name}-${idx}`}>
-                      {f.name} <span className="text-gray-500">({(f.size / (1024 * 1024)).toFixed(2)} MB)</span>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {directory?.services.map((s) => {
+                  const active = s.name === selected;
+                  return (
+                    <button
+                      key={s.name}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setSelected(s.name);
+                        setError(null);
+                      }}
+                      className={`relative text-left rounded-xl border p-4 transition-all disabled:opacity-60 ${
+                        active
+                          ? "border-blue-500 bg-blue-950/30 ring-1 ring-blue-500/40"
+                          : "border-gray-800 bg-gray-950/40 hover:border-gray-600"
+                      }`}
+                    >
+                      {active && (
+                        <span className="absolute top-3 right-3 h-5 w-5 rounded-full bg-blue-600 text-white text-[11px] flex items-center justify-center">
+                          ✓
+                        </span>
+                      )}
+                      <div className="text-sm font-semibold text-white pr-6">
+                        {s.manifest?.title ?? s.label}
+                      </div>
+                      <div className="font-mono text-[11px] text-blue-300 break-all mt-0.5">{s.name}</div>
+                      <p className="text-xs text-gray-400 mt-2 line-clamp-3">{s.records.description}</p>
+                      <div className="flex items-center justify-between mt-3">
+                        <span className="text-sm font-semibold text-white">{s.price ?? "Free"}</span>
+                        <span className="text-[11px] text-gray-500">
+                          {fileRule(s.manifest?.input?.min_files ?? 1, s.manifest?.input?.max_files ?? 1)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        <Pill tone={s.trackRecord && s.trackRecord.runs > 0 ? "good" : "neutral"}>
+                          {s.trackRecord ? `${s.trackRecord.runs} past run${s.trackRecord.runs === 1 ? "" : "s"}` : "no history"}
+                        </Pill>
+                        {s.codeMatchesEns !== null && (
+                          <Pill tone={s.codeMatchesEns ? "good" : "bad"}>
+                            {s.codeMatchesEns ? "code verified" : "code changed"}
+                          </Pill>
+                        )}
+                        {s.payeeMismatch && <Pill tone="bad">payee mismatch</Pill>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {service && (
+                <details className="group rounded-xl border border-gray-800 bg-gray-950/40">
+                  <summary className="cursor-pointer list-none px-4 py-2.5 text-xs text-gray-400 hover:text-gray-200 flex items-center justify-between">
+                    <span>
+                      What ENS says about <span className="font-mono text-gray-300">{service.name}</span>
+                    </span>
+                    <span className="group-open:rotate-180 transition-transform">▾</span>
+                  </summary>
+                  <table className="w-full text-xs">
+                    <tbody>
+                      {service.address && (
+                        <tr className="border-t border-gray-800 align-top">
+                          <td className="px-4 py-2 font-mono text-gray-500 whitespace-nowrap">addr</td>
+                          <td className="px-4 py-2 font-mono text-gray-200 break-all">{service.address}</td>
+                        </tr>
+                      )}
+                      {Object.entries(service.records)
+                        .filter(([, v]) => v)
+                        .map(([key, value]) => (
+                          <tr key={key} className="border-t border-gray-800 align-top">
+                            <td className="px-4 py-2 font-mono text-gray-500 whitespace-nowrap">{key}</td>
+                            <td className="px-4 py-2 font-mono text-gray-200 break-all">{value}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </details>
+              )}
+            </Card>
+
+            <Card className="p-5 space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-white">Your data and question</h2>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {service
+                    ? `${service.manifest?.title ?? service.label} needs ${fileRule(minFiles, maxFiles)} (.mzML or .mzML.gz).`
+                    : "Choose a service first."}
+                </p>
+              </div>
+
+              <label
+                htmlFor="mzml-input"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  addFiles(e.dataTransfer.files);
+                }}
+                className={`flex flex-col items-center justify-center w-full rounded-xl border-2 border-dashed p-6 text-center cursor-pointer transition-colors ${
+                  dragging ? "border-blue-500 bg-blue-950/30" : "border-gray-700 hover:border-gray-500 bg-gray-950/40"
+                }`}
+              >
+                <span className="text-2xl" aria-hidden>⇪</span>
+                <span className="text-sm font-medium text-gray-200 mt-1">Drop files here or click to browse</span>
+                <span className="text-xs text-gray-500 mt-0.5">.mzML · .mzML.gz</span>
+                <input
+                  id="mzml-input"
+                  type="file"
+                  accept=".mzml,.mzML,.gz"
+                  multiple
+                  onChange={(e) => {
+                    addFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              {files.length > 0 && (
+                <ul className="space-y-1.5">
+                  {files.map((f) => (
+                    <li
+                      key={f.name}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-gray-800 bg-gray-950/50 px-3 py-2 text-xs"
+                    >
+                      <span className="truncate text-gray-200">{f.name}</span>
+                      <span className="flex items-center gap-3 shrink-0">
+                        <span className="text-gray-500">{mb(f.size)}</span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setFiles((prev) => prev.filter((x) => x.name !== f.name))}
+                          className="text-gray-500 hover:text-red-400"
+                          aria-label={`Remove ${f.name}`}
+                        >
+                          ✕
+                        </button>
+                      </span>
                     </li>
                   ))}
                 </ul>
-                <button type="button" onClick={() => setFiles([])} className="text-xs text-gray-400 hover:text-red-400">
-                  Clear
+              )}
+              {service && files.length > 0 && !fileCountOk && (
+                <p className="text-xs text-amber-300">
+                  This service takes {fileRule(minFiles, maxFiles)}; you added {files.length}.
+                </p>
+              )}
+
+              <div>
+                <label htmlFor="goal" className="block text-xs font-medium text-gray-300 mb-1">
+                  What do you want to learn? <span className="text-gray-500">(the AI report answers this)</span>
+                </label>
+                <textarea
+                  id="goal"
+                  rows={2}
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                  placeholder="e.g. Which compounds dominate this leaf extract?"
+                  className="w-full px-3 py-2 text-sm bg-gray-950/60 border border-gray-700 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <details className="text-xs">
+                <summary className="cursor-pointer text-gray-400 hover:text-gray-200">Advanced settings</summary>
+                <div className="mt-3 max-w-xs">
+                  <label htmlFor="noise-threshold" className="block text-gray-300 mb-1">
+                    Noise threshold (% of max TIC)
+                  </label>
+                  <input
+                    id="noise-threshold"
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    value={noiseThreshold}
+                    onChange={(e) => setNoiseThreshold(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-gray-950/60 border border-gray-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <p className="text-gray-500 mt-1">Peaks below this share of the largest signal are ignored.</p>
+                </div>
+              </details>
+            </Card>
+          </div>
+
+          {/* Right: order summary */}
+          <aside className="lg:sticky lg:top-20 space-y-4">
+            <Card className="p-5 space-y-4">
+              <h2 className="text-base font-semibold text-white">Summary</h2>
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-gray-400">Service</dt>
+                  <dd className="text-right text-gray-100">{service?.manifest?.title ?? service?.label ?? "—"}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-gray-400">Files</dt>
+                  <dd className={fileCountOk ? "text-gray-100" : "text-amber-300"}>
+                    {files.length} / {fileRule(minFiles, maxFiles)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-gray-400">Pay to</dt>
+                  <dd className="text-right font-mono text-[11px] text-blue-300 break-all">{service?.name ?? "—"}</dd>
+                </div>
+                <div className="flex justify-between gap-3 border-t border-gray-800 pt-2">
+                  <dt className="text-gray-300 font-medium">Total</dt>
+                  <dd className="text-white font-semibold">{service ? service.price ?? "Free" : "—"}</dd>
+                </div>
+              </dl>
+
+              <button
+                type="button"
+                onClick={handleRun}
+                disabled={busy || !signedIn || !service || !fileCountOk || service.payeeMismatch}
+                className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2"
+              >
+                {busy && <Spinner />} {buttonLabel}
+              </button>
+
+              {!signedIn && (
+                <p className="text-xs text-gray-400">
+                  Use <span className="text-gray-200">Connect wallet</span> and <span className="text-gray-200">Sign in</span>{" "}
+                  at the top right. Signing in is free.
+                </p>
+              )}
+              {isPaid && signedIn && phase === "idle" && (
+                <p className="text-xs text-gray-500">
+                  Your wallet sends {service?.price} on Sepolia to the address on this ENS name. The service checks the
+                  payment before it runs.
+                </p>
+              )}
+
+              {phase !== "idle" && (
+                <div className="border-t border-gray-800 pt-4">
+                  <Timeline
+                    items={[
+                      {
+                        title: isPaid ? "Payment" : "Payment (free service)",
+                        state: paymentState,
+                        detail:
+                          phase === "paying"
+                            ? "Confirm the transfer in your wallet."
+                            : phase === "confirming"
+                              ? "Waiting for Sepolia to confirm…"
+                              : paymentTx ? (
+                                  <a className="text-blue-400 hover:text-blue-300" href={etherscanTx(paymentTx)} target="_blank" rel="noreferrer">
+                                    {short(paymentTx)} ↗
+                                  </a>
+                                ) : undefined,
+                      },
+                      {
+                        title: "Analysis",
+                        state: analysisState,
+                        detail:
+                          phase === "running"
+                            ? "The service is processing your files…"
+                            : elapsedMs !== null
+                              ? `Done in ${(elapsedMs / 1000).toFixed(1)}s`
+                              : undefined,
+                      },
+                      {
+                        title: "AI report",
+                        state: aiState,
+                        detail: aiPhase === "writing" ? "Writing your report…" : aiPhase === "error" ? aiError : undefined,
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+
+              {error && (
+                <div className="rounded-lg border border-red-900 bg-red-950/50 p-3 text-xs text-red-200">
+                  {error}
+                  {alreadyPaid && <div className="mt-1 text-red-300/80">Your payment is kept: retrying won’t charge you again.</div>}
+                </div>
+              )}
+
+              {phase === "done" && (
+                <button
+                  type="button"
+                  onClick={newAnalysis}
+                  className="w-full py-2 rounded-xl border border-gray-700 text-sm text-gray-200 hover:border-gray-500"
+                >
+                  New analysis
                 </button>
-              </div>
-            )}
-          </div>
+              )}
+            </Card>
+          </aside>
+        </div>
 
-          <div className="bg-gray-950/60 border border-gray-800 rounded-xl p-4 flex flex-col justify-between gap-4">
-            <div>
-              <label htmlFor="noise-threshold" className="block text-xs font-medium text-gray-300 mb-1">
-                Noise threshold (% of max TIC)
-              </label>
-              <input
-                id="noise-threshold"
-                type="number"
-                step="0.1"
-                min="0"
-                max="100"
-                value={noiseThreshold}
-                onChange={(e) => setNoiseThreshold(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-gray-900 border border-gray-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+        {/* Results */}
+        {report && (
+          <div ref={resultsRef} className="space-y-4 scroll-mt-20">
+            <div className="flex items-center gap-1 border-b border-gray-800">
+              {(
+                [
+                  ["ai", "AI report"],
+                  ["data", "Charts & data"],
+                  ["receipt", "Receipt"],
+                ] as [Tab, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTab(key)}
+                  className={`px-4 py-2 text-sm -mb-px border-b-2 transition-colors ${
+                    tab === key ? "border-blue-500 text-white" : "border-transparent text-gray-400 hover:text-gray-200"
+                  }`}
+                >
+                  {label}
+                  {key === "ai" && aiPhase === "writing" && <Spinner className="ml-2 h-3 w-3" />}
+                </button>
+              ))}
             </div>
-            <button
-              type="submit"
-              disabled={isRunning || !service || !fileCountOk || !signedIn}
-              className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 disabled:text-gray-400 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors break-all"
-            >
-              {isRunning
-                ? "Working…"
-                : !service
-                  ? "Run"
-                  : isPaid
-                    ? unusedPayment?.service === service.name
-                      ? `Retry ${service.label} (already paid)`
-                      : `Pay ${service.price} & run ${service.label}`
-                    : `Run ${service.name}`}
-            </button>
-          </div>
-        </div>
-        {!signedIn && (
-          <p className="text-xs text-amber-300">Connect and sign in with your wallet (top right) to run a service.</p>
-        )}
-        {step && <p className="text-xs text-blue-300">{step}</p>}
-        {isPaid && service?.address && (
-          <p className="text-xs text-gray-500">
-            Payment goes to <span className="font-mono">{service.name}</span> ({service.address}), the address on its ENS name.
-          </p>
-        )}
-      </form>
 
-      {error && (
-        <div className="bg-red-950/60 border border-red-800 text-red-200 rounded-xl p-4 text-sm">
-          <span className="font-semibold">Error:</span> {error}
-        </div>
-      )}
-
-      {report && (
-        <section className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-2 text-xs">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">Report {report.id}</h2>
-            {elapsedMs !== null && <span className="text-gray-400">{(elapsedMs / 1000).toFixed(2)}s</span>}
-          </div>
-          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1 font-mono text-gray-300">
-            <div><span className="text-gray-500">service</span> {report.service}</div>
-            <div><span className="text-gray-500">time</span> {report.created_at}</div>
-            <div><span className="text-gray-500">code</span> {short(report.code_sha256)}</div>
-            <div><span className="text-gray-500">result</span> {short(report.result_sha256)}</div>
-            {report.payment && (
-              <div className="sm:col-span-2">
-                <span className="text-gray-500">paid</span> {report.payment.amount} {report.payment.symbol} from{" "}
-                {short(report.payment.from)} ·{" "}
-                <a className="text-blue-400 hover:text-blue-300" href={`https://sepolia.etherscan.io/tx/${report.payment.tx}`} target="_blank" rel="noreferrer">
-                  {short(report.payment.tx)}
-                </a>
-              </div>
+            {tab === "ai" && (
+              <Card className="p-6">
+                {aiPhase === "writing" && (
+                  <div className="space-y-3">
+                    <p className="text-sm text-gray-300 flex items-center gap-2">
+                      <Spinner /> Writing your report from the results…
+                    </p>
+                    {[90, 75, 82, 60].map((w, i) => (
+                      <div key={i} className="h-3 rounded bg-gray-800/60 animate-pulse" style={{ width: `${w}%` }} />
+                    ))}
+                  </div>
+                )}
+                {aiPhase === "error" && (
+                  <div className="space-y-3">
+                    <p className="text-sm text-amber-300">{aiError}</p>
+                    <p className="text-xs text-gray-400">Your analysis is done and saved; only the written report is missing.</p>
+                    <button
+                      type="button"
+                      onClick={() => writeAiReport(report.id)}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+                {aiPhase === "done" && aiReport && (
+                  <div className="space-y-4">
+                    {goal.trim() && (
+                      <p className="text-xs text-gray-400">
+                        Question: <span className="text-gray-200">{goal.trim()}</span>
+                      </p>
+                    )}
+                    <Markdown text={aiReport.markdown} />
+                    <p className="text-[11px] text-gray-500 border-t border-gray-800 pt-3">
+                      Written by {aiReport.model} from the analysis results (hash {short(aiReport.sha256)}). Library
+                      matches are likely identities, not confirmations.
+                    </p>
+                  </div>
+                )}
+              </Card>
             )}
-            {report.inputs.map((input) => (
-              <div key={input.sha256}>
-                <span className="text-gray-500">input</span> {input.name} {short(input.sha256)}
-              </div>
-            ))}
-          </div>
-          <a href={report.result_url} target="_blank" rel="noreferrer" className="text-blue-400 hover:text-blue-300">
-            Full result JSON
-          </a>
-        </section>
-      )}
 
-      {result && (
-        <section className="space-y-4">
-          <h2 className="text-xl font-bold text-white">Results</h2>
-          <GcmsResultsView response={result} />
-        </section>
-      )}
-    </main>
+            {tab === "data" && result && <GcmsResultsView response={result} />}
+
+            {tab === "receipt" && (
+              <Card className="p-6">
+                <dl className="grid sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+                  <div>
+                    <dt className="text-xs text-gray-500">Service</dt>
+                    <dd className="font-mono text-blue-300 break-all">{report.service}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-gray-500">Report id · time</dt>
+                    <dd className="font-mono text-gray-200">
+                      {report.id} · {report.created_at}
+                    </dd>
+                  </div>
+                  {report.payment && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-xs text-gray-500">Payment</dt>
+                      <dd className="text-gray-200">
+                        {report.payment.amount} {report.payment.symbol} from{" "}
+                        <span className="font-mono">{short(report.payment.from)}</span> ·{" "}
+                        <a className="text-blue-400 hover:text-blue-300 font-mono" href={etherscanTx(report.payment.tx)} target="_blank" rel="noreferrer">
+                          {short(report.payment.tx)} ↗
+                        </a>
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt className="text-xs text-gray-500">Code hash (matches ENS record)</dt>
+                    <dd className="font-mono text-gray-200">{short(report.code_sha256)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-gray-500">Result hash</dt>
+                    <dd className="font-mono text-gray-200">{short(report.result_sha256)}</dd>
+                  </div>
+                  {report.inputs.map((input) => (
+                    <div key={input.sha256}>
+                      <dt className="text-xs text-gray-500">Input · {input.name}</dt>
+                      <dd className="font-mono text-gray-200">
+                        {short(input.sha256)} <span className="text-gray-500">({mb(input.bytes)})</span>
+                      </dd>
+                    </div>
+                  ))}
+                  {aiReport && (
+                    <div>
+                      <dt className="text-xs text-gray-500">AI report hash · model</dt>
+                      <dd className="font-mono text-gray-200">
+                        {short(aiReport.sha256)} · {aiReport.model}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                <a
+                  href={report.result_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-block mt-5 text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Download full result (JSON) ↗
+                </a>
+              </Card>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
   );
 }

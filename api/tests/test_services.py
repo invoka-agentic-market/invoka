@@ -14,6 +14,10 @@ _tmp = tempfile.TemporaryDirectory()
 os.environ["REPORTS_DIR"] = _tmp.name
 os.environ["ENS_PARENT_NAME"] = "invoka.eth"
 os.environ["PUBLIC_URL"] = "https://api.example.org"
+# Tests must not depend on the developer's api/.env (dotenv never overrides these).
+os.environ["PAYEE_ADDRESS"] = ""
+os.environ["AI_API_KEY"] = ""
+os.environ["AI_MODEL"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -112,7 +116,7 @@ class ServiceApiTests(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200, res.text)
         names = {t["name"] for t in res.json()["result"]["tools"]}
-        self.assertEqual(names, {"list_services", "run_service", "quote", "get_reports", "get_report"})
+        self.assertEqual(names, {"list_services", "run_service", "quote", "get_reports", "get_report", "ai_report"})
 
 
 if __name__ == "__main__":

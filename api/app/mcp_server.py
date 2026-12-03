@@ -6,6 +6,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from app.ai_report import AIReportError, write_ai_report
 from app.config import get_settings
 from app.reports import list_reports, load_report
 from app.runner import execute_from_urls
@@ -35,12 +36,14 @@ async def run_service(
     file_urls: list[str],
     noise_threshold_percent: float = 2.5,
     payment_tx: str | None = None,
+    goal: str | None = None,
 ) -> dict[str, Any]:
     """Run a service on public mzML file URLs.
 
     service: the service label (e.g. "gcms-profile") or its full ENS name.
     file_urls: http(s) URLs of .mzML or .mzML.gz files.
     payment_tx: hash of the USDC transfer that pays this service (see quote).
+    goal: what the user wants to learn; used by the AI-written report.
     Returns a report with a summary, input/result hashes and a result_url
     where the full result JSON can be downloaded.
     """
@@ -51,7 +54,7 @@ async def run_service(
         raise ValueError(f"Unknown service '{service}'. Known: {', '.join(SERVICES)}")
     try:
         report, _ = await execute_from_urls(
-            svc, file_urls, noise_threshold_percent, settings, payment_tx
+            svc, file_urls, noise_threshold_percent, settings, payment_tx, goal=goal
         )
     except PaymentRequired as exc:
         raise ValueError(f"{exc} Payment requirements: {exc.requirements}") from exc
@@ -73,6 +76,19 @@ def get_reports(service: str, limit: int = 10) -> list[dict[str, Any]]:
     """Past run reports of a service (label or ENS name), newest first."""
     label = service.split(".", 1)[0]
     return list_reports(get_settings(), label=label, limit=max(1, min(limit, 50)))
+
+
+@mcp.tool()
+async def ai_report(report_id: str) -> dict[str, Any]:
+    """Plain-language report for a run (written once by the configured AI model)."""
+    settings = get_settings()
+    found = load_report(settings, report_id)
+    if found is None:
+        raise ValueError(f"Report '{report_id}' not found.")
+    try:
+        return await write_ai_report(settings, found)
+    except AIReportError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 @mcp.tool()

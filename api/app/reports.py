@@ -92,7 +92,7 @@ def list_reports(
         return []
     reports = []
     for path in settings.reports_dir.glob("*.json"):
-        if path.name.endswith(".result.json"):
+        if path.name.endswith((".result.json", ".ai.json")):
             continue
         report = json.loads(path.read_text())
         if label is None or report.get("label") == label:

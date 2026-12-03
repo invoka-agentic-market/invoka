@@ -119,6 +119,20 @@ Open http://localhost:3000. Before the records are on ENS, the app shows the rec
 
 If the run fails after paying, the payment is not used up: the button turns into **Retry (already paid)**.
 
+## AI-written report
+
+After each run, an AI model writes a plain-language report (summary, what was analysed, findings, limits, next steps) from the run's results and the user's question ("What do you want to learn?"). It only sees the results summary, never the raw file, and is told not to invent compounds or numbers.
+
+Any OpenAI-compatible chat API works, including free tiers. Set in `api/.env`:
+
+```bash
+AI_API_URL=https://generativelanguage.googleapis.com/v1beta/openai   # Gemini; or Groq, OpenRouter, Ollama…
+AI_API_KEY=your-key
+AI_MODEL=a-model-name-from-that-provider
+```
+
+Restart the API after changing it. The report is written once per run, stored next to the data report with its own SHA-256 hash, and returned on later calls without calling the model again. Without `AI_API_KEY` the app still works; the AI report panel says it is not configured.
+
 Docker: `cd api && docker compose up --build` (reports are kept in a volume).
 
 Tests: `cd api && .venv/bin/python -m pytest`.
@@ -166,7 +180,7 @@ Two ways, both in [docs/agents.md](docs/agents.md):
   ```bash
   claude mcp add --transport http gcms https://<api-host>/mcp
   ```
-  Tools: `list_services`, `quote`, `run_service`, `get_reports`, `get_report`.
+  Tools: `list_services`, `quote`, `run_service`, `get_reports`, `get_report`, `ai_report`.
 
 ## API
 
@@ -179,6 +193,7 @@ Two ways, both in [docs/agents.md](docs/agents.md):
 | GET | `/services/{label}/quote` | Price and where to pay (`payment` is null when free) |
 | GET | `/services/{label}/reports` | Track record: run count and recent reports |
 | GET | `/reports/{id}` · `/reports/{id}/result` | One report and its full result |
+| POST · GET | `/reports/{id}/ai-report` | Write (once) or read the AI report of a run |
 | GET | `/ens/records` | The records to publish on ENS |
 | POST | `/mcp` | MCP (streamable HTTP) |
 | GET | `/healthcheck` | Health |

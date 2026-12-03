@@ -14,6 +14,7 @@ import {
   useSwitchChain,
   useWriteContract,
 } from "wagmi";
+import { friendlyError } from "@/components/ui";
 import { erc20Abi } from "@/lib/wagmi";
 
 export const PAYMENT_TOKEN = (process.env.NEXT_PUBLIC_PAYMENT_TOKEN ||
@@ -79,7 +80,7 @@ export function WalletBar({
     try {
       await fn();
     } catch (err) {
-      setError(err instanceof Error ? err.message.split("\n")[0] : String(err));
+      setError(friendlyError(err));
     } finally {
       setBusy(null);
     }

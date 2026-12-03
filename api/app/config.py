@@ -41,10 +41,18 @@ class Settings:
     payment_symbol: str = "USDC"
     payment_decimals: int = 6
     payments_dir: Path = Path("data/payments")
+    # AI-written reports. Any OpenAI-compatible chat API works (Gemini, Groq, OpenRouter, Ollama...).
+    ai_api_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    ai_api_key: str = ""
+    ai_model: str = ""
 
     @property
     def payments_enabled(self) -> bool:
         return bool(self.payee_address)
+
+    @property
+    def ai_enabled(self) -> bool:
+        return bool(self.ai_api_key and self.ai_model)
 
 
 def get_settings() -> Settings:
@@ -75,4 +83,9 @@ def get_settings() -> Settings:
         payment_symbol=os.getenv("PAYMENT_SYMBOL", "USDC"),
         payment_decimals=int(os.getenv("PAYMENT_DECIMALS", "6")),
         payments_dir=Path(os.getenv("PAYMENTS_DIR", "data/payments")),
+        ai_api_url=os.getenv(
+            "AI_API_URL", "https://generativelanguage.googleapis.com/v1beta/openai"
+        ).rstrip("/"),
+        ai_api_key=os.getenv("AI_API_KEY", "").strip(),
+        ai_model=os.getenv("AI_MODEL", "").strip(),
     )

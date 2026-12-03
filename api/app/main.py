@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
+from app.ai_report import AIReportError, load_ai_report, write_ai_report
 from app.config import get_settings
 from app.mcp_server import mcp
 from app.payments import PaymentRequired
@@ -70,6 +71,7 @@ class RunFromUrlsRequest(BaseModel):
     include_result: bool = False
     payment_tx: str | None = None
     payer: str | None = None
+    goal: str | None = None
 
 
 @app.exception_handler(PaymentRequired)
@@ -123,6 +125,7 @@ async def run_upload(
     noise_threshold_percent: Annotated[float | None, Form()] = None,
     payment_tx: Annotated[str | None, Form()] = None,
     payer: Annotated[str | None, Form()] = None,
+    goal: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
     """Run a service on uploaded files (used by the web UI). Returns report + full result.
 
@@ -148,7 +151,7 @@ async def run_upload(
             with open(path, "wb") as fh:
                 while chunk := await upload.read(65536):
                     fh.write(chunk)
-        report, output = await execute(service, paths, names, noise, settings, payment_tx, payer)
+        report, output = await execute(service, paths, names, noise, settings, payment_tx, payer, goal)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -165,7 +168,7 @@ async def run_from_urls(label: str, body: RunFromUrlsRequest) -> dict[str, Any]:
     noise = body.noise_threshold_percent if body.noise_threshold_percent is not None else settings.default_noise_threshold_percent
     try:
         report, output = await execute_from_urls(
-            service, body.file_urls, noise, settings, body.payment_tx, body.payer
+            service, body.file_urls, noise, settings, body.payment_tx, body.payer, body.goal
         )
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -186,6 +189,28 @@ async def report_result(report_id: str) -> FileResponse:
     if path is None:
         raise HTTPException(status_code=404, detail="Result not found.")
     return FileResponse(path, media_type="application/json")
+
+
+@app.get("/reports/{report_id}/ai-report")
+async def get_ai_report(report_id: str) -> dict[str, Any]:
+    found = load_ai_report(get_settings(), report_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No AI report for this run yet.")
+    return found
+
+
+@app.post("/reports/{report_id}/ai-report")
+async def create_ai_report(report_id: str) -> dict[str, Any]:
+    """Write the AI report for a run (once; later calls return the stored one)."""
+    settings = get_settings()
+    found = load_report(settings, report_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    try:
+        return await write_ai_report(settings, found)
+    except AIReportError as exc:
+        status = 503 if not settings.ai_enabled else 502
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
 
 
 @app.get("/ens/records")
