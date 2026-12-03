@@ -139,6 +139,26 @@ Tests: `cd api && .venv/bin/python -m pytest`.
 
 Set the same `ENS_PARENT_NAME` in `api/.env`, `ens/.env` and `web/.env.local`.
 
+## Chat agent (web app)
+
+In the web app, the user says what they want to learn ("what compounds are in my oil?"). The agent then:
+
+1. reads the services from ENS (`find_services`): description, `agent-context`, price, file count;
+2. picks the service itself (`choose_service`) and fills in the order: service, question, settings;
+3. tells the user which files to add and the price.
+
+The user approves the payment in their wallet; the agent never pays. After the run, the user can ask
+the agent about the results (`read_results`).
+
+The agent runs in the web server ([web/src/lib/agent.ts](web/src/lib/agent.ts)) and uses the same
+OpenAI-compatible settings as the AI report. Set them in `web/.env`:
+
+```bash
+AI_API_URL=https://generativelanguage.googleapis.com/v1beta/openai
+AI_API_KEY=...
+AI_MODEL=...   # a model that supports tool calling
+```
+
 ## Publish the services on ENS (Sepolia)
 
 1. Get Sepolia ETH from any public faucet.

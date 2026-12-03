@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { parseUnits } from "viem";
 import { sepolia } from "wagmi/chains";
 import { useConnection, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
 import { WalletBar, type Session } from "@/components/WalletBar";
@@ -97,6 +98,9 @@ export default function HomePage() {
   // A payment that was made but not used (the run failed): reuse it on retry.
   const [unusedPayment, setUnusedPayment] = useState<{ service: string; tx: string } | null>(null);
 
+  // Set when the agent picked the service (shown on the card).
+  const [agentPick, setAgentPick] = useState<string | null>(null);
+
   // Wallet
   const [session, setSession] = useState<Session | null>(null);
   const [walletRefresh, setWalletRefresh] = useState(0);
@@ -165,6 +169,17 @@ export default function HomePage() {
     setGoal("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  /** The agent chose a service: select it and fill in the question. */
+  const applyAgentAction = useCallback((action: AgentAction) => {
+    if (phase === "done") resetRun();
+    setSelected(action.service);
+    setAgentPick(action.service);
+    if (action.goal) setGoal(action.goal);
+    if (action.noise_threshold_percent !== null) setNoiseThreshold(String(action.noise_threshold_percent));
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   /** Send the price from the wallet to the service's ENS address. Returns the tx hash. */
   const pay = async (s: ServiceEntry): Promise<string> => {
@@ -301,10 +316,19 @@ export default function HomePage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* Left: services + data */}
           <div className="lg:col-span-2 space-y-6">
+            <AgentChat
+              signedIn={signedIn}
+              files={files}
+              selected={selected}
+              reportId={report?.id ?? null}
+              onAction={applyAgentAction}
+            />
+
             <Card className="p-5 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold text-white">Choose a service</h2>
+                  <h2 className="text-base font-semibold text-white">Service</h2>
+                  <p className="text-xs text-gray-500">Chosen by the agent, or pick one yourself.</p>
                   {directory && !directory.error && (
                     <p className="text-xs text-gray-400 mt-0.5">
                       Found under <span className="font-mono text-gray-300">{directory.parent}</span> on{" "}
@@ -350,6 +374,7 @@ export default function HomePage() {
                       disabled={busy}
                       onClick={() => {
                         setSelected(s.name);
+                        setAgentPick(null);
                         setError(null);
                       }}
                       className={`relative text-left rounded-xl border p-4 transition-all disabled:opacity-60 ${
@@ -375,6 +400,7 @@ export default function HomePage() {
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5 mt-2">
+                        {agentPick === s.name && <Pill tone="accent">agent’s pick</Pill>}
                         <Pill tone={s.trackRecord && s.trackRecord.runs > 0 ? "good" : "neutral"}>
                           {s.trackRecord ? `${s.trackRecord.runs} past run${s.trackRecord.runs === 1 ? "" : "s"}` : "no history"}
                         </Pill>
