@@ -30,10 +30,20 @@ import { readText } from "./discovery.js";
 export interface RecordSet {
   chain: string;
   parent: { name: string; records: Record<string, string> };
-  services: { name: string; records: Record<string, string> }[];
+  services: { name: string; records: Record<string, string>; address?: string | null }[];
 }
 
 const dnsEncode = (name: string): Hex => toHex(packetToBytes(normalize(name)));
+/** Pseudo-key used in change lists for the ETH address record (coin type 60). */
+const ADDR_KEY = "addr";
+
+async function readAddress(name: string): Promise<string | null> {
+  try {
+    return (await publicClient.getEnsAddress({ name: normalize(name) })) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** The records the API wants on ENS (GET /ens/records). */
 export async function fetchRecordSet(): Promise<RecordSet> {
@@ -64,6 +74,13 @@ export async function publish({ dryRun = false } = {}): Promise<void> {
       if ((await readText(name, key)) !== value) changes.push({ name, key, value });
     }
   }
+  // addr records: the wallet that gets paid when someone pays this ENS name.
+  for (const { name, address } of set.services) {
+    if (!address) continue;
+    if ((await readAddress(name))?.toLowerCase() !== address.toLowerCase()) {
+      changes.push({ name, key: ADDR_KEY, value: getAddress(address) });
+    }
+  }
 
   console.log(`${changes.length} record(s) to write on ${chain.name}:`);
   for (const c of changes) console.log(`  ${c.name}  ${c.key} = ${c.value.slice(0, 90)}`);
@@ -85,11 +102,17 @@ export async function publish({ dryRun = false } = {}): Promise<void> {
   }
 
   const calls = changes.map((c) =>
-    encodeFunctionData({
-      abi: permissionedResolverAbi,
-      functionName: "setText",
-      args: [dnsEncode(c.name), c.key, c.value],
-    }),
+    c.key === ADDR_KEY
+      ? encodeFunctionData({
+          abi: permissionedResolverAbi,
+          functionName: "setAddress",
+          args: [dnsEncode(c.name), 60n, c.value as Hex],
+        })
+      : encodeFunctionData({
+          abi: permissionedResolverAbi,
+          functionName: "setText",
+          args: [dnsEncode(c.name), c.key, c.value],
+        }),
   );
   // Several smaller transactions keep each one well under the block gas limit.
   for (let i = 0; i < calls.length; i += 20) {
@@ -104,7 +127,10 @@ export async function publish({ dryRun = false } = {}): Promise<void> {
   }
 
   const failed = [];
-  for (const c of changes) if ((await readText(c.name, c.key)) !== c.value) failed.push(c);
+  for (const c of changes) {
+    const now = c.key === ADDR_KEY ? await readAddress(c.name) : await readText(c.name, c.key);
+    if (now?.toLowerCase() !== c.value.toLowerCase()) failed.push(c);
+  }
   console.log(
     failed.length === 0
       ? "All records resolve through ENS."

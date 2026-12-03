@@ -53,15 +53,18 @@ server.registerTool(
   {
     description:
       "Run a service found on ENS. Resolves its run URL from ENS and sends public mzML file URLs. " +
-      "Returns a report with a summary, input/result hashes and a link to the full result.",
+      "Paid services need payment_tx: the hash of a USDC transfer of the service's price to its ENS " +
+      "address, made by the user's wallet (this tool never pays). Without it, returns payment_required. " +
+      "Returns a report with a summary, payment, input/result hashes and a link to the full result.",
     inputSchema: {
       name: z.string().describe("ENS name of the service"),
       file_urls: z.array(z.string().url()).min(1).describe("Public http(s) URLs of .mzML / .mzML.gz files"),
       noise_threshold_percent: z.number().min(0).max(100).optional(),
+      payment_tx: z.string().optional().describe("Hash of the user's payment transaction"),
     },
   },
-  async ({ name, file_urls, noise_threshold_percent }) =>
-    json(await callService(name, file_urls, noise_threshold_percent)),
+  async ({ name, file_urls, noise_threshold_percent, payment_tx }) =>
+    json(await callService(name, file_urls, noise_threshold_percent, payment_tx)),
 );
 
 await server.connect(new StdioServerTransport());

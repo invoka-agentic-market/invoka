@@ -11,6 +11,8 @@ export const SERVICES_KEY = `${RECORD_PREFIX}.services`;
 export const SERVICE_KEY = `${RECORD_PREFIX}.service`;
 export const CODE_KEY = `${RECORD_PREFIX}.code`;
 export const REPORTS_KEY = `${RECORD_PREFIX}.reports`;
+export const PRICE_KEY = `${RECORD_PREFIX}.price`;
+export const PAYMENT_KEY = `${RECORD_PREFIX}.payment`;
 
 export const SERVICE_RECORD_KEYS = [
   "description",
@@ -21,6 +23,8 @@ export const SERVICE_RECORD_KEYS = [
   SERVICE_KEY,
   CODE_KEY,
   REPORTS_KEY,
+  PRICE_KEY,
+  PAYMENT_KEY,
 ] as const;
 
 export const chain = process.env.ENS_CHAIN === "mainnet" ? mainnet : sepolia;

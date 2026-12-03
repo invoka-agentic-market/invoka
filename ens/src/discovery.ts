@@ -5,6 +5,7 @@
 import { normalize } from "viem/ens";
 import {
   CODE_KEY,
+  PRICE_KEY,
   REPORTS_KEY,
   SERVICE_KEY,
   SERVICE_RECORD_KEYS,
@@ -20,6 +21,10 @@ export interface ServiceInfo {
   records: Records;
   /** Parsed `xyz.invoka.service` record. */
   service: { v: number; input: string; files: string; run: string } | null;
+  /** ENS addr record: the wallet that gets paid. */
+  address: string | null;
+  /** e.g. "0.50 USDC", or null when the service is free. */
+  price: string | null;
 }
 
 export interface TrackRecord {
@@ -54,15 +59,26 @@ export async function listServiceNames(parent = defaultParent): Promise<string[]
     .map((label) => `${label}.${parent}`);
 }
 
+export async function readAddress(name: string): Promise<string | null> {
+  try {
+    return (await publicClient.getEnsAddress({ name: normalize(name) })) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function describeService(name: string): Promise<ServiceInfo> {
-  const records = await readRecords(name, SERVICE_RECORD_KEYS);
+  const [records, address] = await Promise.all([
+    readRecords(name, SERVICE_RECORD_KEYS),
+    readAddress(name),
+  ]);
   let service: ServiceInfo["service"] = null;
   try {
     service = records[SERVICE_KEY] ? JSON.parse(records[SERVICE_KEY]!) : null;
   } catch {
     service = null;
   }
-  return { name, records, service };
+  return { name, records, service, address, price: records[PRICE_KEY] ?? null };
 }
 
 /** All services under a parent name, optionally filtered by a free-text query. */
@@ -117,6 +133,7 @@ export async function callService(
   name: string,
   fileUrls: string[],
   noiseThresholdPercent?: number,
+  paymentTx?: string,
 ): Promise<unknown> {
   const info = await describeService(name);
   const runUrl = info.service?.run;
@@ -127,9 +144,11 @@ export async function callService(
     body: JSON.stringify({
       file_urls: fileUrls,
       noise_threshold_percent: noiseThresholdPercent ?? null,
+      payment_tx: paymentTx ?? null,
     }),
   });
   const body = await res.json().catch(() => ({ error: res.statusText }));
+  if (res.status === 402) return { payment_required: body };
   if (!res.ok) throw new Error(`${name} failed (${res.status}): ${JSON.stringify(body)}`);
   return body;
 }

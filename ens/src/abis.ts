@@ -3,6 +3,7 @@ import { parseAbi } from "viem";
 // Fragments of the ENSv2 contracts we call (from ensdomains/contracts-v2 Sepolia deployments).
 export const permissionedResolverAbi = parseAbi([
   "function setText(bytes name, string key, string value)",
+  "function setAddress(bytes name, uint256 coinType, bytes addressBytes)",
   "function multicall(bytes[] calls) returns (bytes[])",
   "function hasRootRoles(uint256 roleBitmap, address account) view returns (bool)",
   "function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)",
