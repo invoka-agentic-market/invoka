@@ -47,6 +47,7 @@ def save_report(
     params: dict[str, Any],
     output: dict[str, Any],
     summary: dict[str, Any],
+    payment: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     report_id = secrets.token_hex(8)
     report = {
@@ -57,6 +58,7 @@ def save_report(
         "code_sha256": code_sha256,
         "params": params,
         "inputs": inputs,
+        "payment": payment,
         "result_sha256": json_sha256(output),
         "result_url": f"{settings.public_url}/reports/{report_id}/result",
         "summary": summary,

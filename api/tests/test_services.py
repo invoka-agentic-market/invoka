@@ -112,7 +112,7 @@ class ServiceApiTests(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200, res.text)
         names = {t["name"] for t in res.json()["result"]["tools"]}
-        self.assertEqual(names, {"list_services", "run_service", "get_reports", "get_report"})
+        self.assertEqual(names, {"list_services", "run_service", "quote", "get_reports", "get_report"})
 
 
 if __name__ == "__main__":

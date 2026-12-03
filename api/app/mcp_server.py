@@ -9,7 +9,8 @@ from mcp.server.mcpserver import MCPServer
 from app.config import get_settings
 from app.reports import list_reports, load_report
 from app.runner import execute_from_urls
-from app.services import SERVICES, ens_name, manifest
+from app.payments import PaymentRequired
+from app.services import SERVICES, ens_name, manifest, payment_info
 
 mcp = MCPServer(
     name="invoka",
@@ -30,12 +31,16 @@ def list_services() -> list[dict[str, Any]]:
 
 @mcp.tool()
 async def run_service(
-    service: str, file_urls: list[str], noise_threshold_percent: float = 2.5
+    service: str,
+    file_urls: list[str],
+    noise_threshold_percent: float = 2.5,
+    payment_tx: str | None = None,
 ) -> dict[str, Any]:
     """Run a service on public mzML file URLs.
 
     service: the service label (e.g. "gcms-profile") or its full ENS name.
     file_urls: http(s) URLs of .mzML or .mzML.gz files.
+    payment_tx: hash of the USDC transfer that pays this service (see quote).
     Returns a report with a summary, input/result hashes and a result_url
     where the full result JSON can be downloaded.
     """
@@ -44,8 +49,23 @@ async def run_service(
     svc = SERVICES.get(label)
     if svc is None or service not in (label, ens_name(svc, settings)):
         raise ValueError(f"Unknown service '{service}'. Known: {', '.join(SERVICES)}")
-    report, _ = await execute_from_urls(svc, file_urls, noise_threshold_percent, settings)
+    try:
+        report, _ = await execute_from_urls(
+            svc, file_urls, noise_threshold_percent, settings, payment_tx
+        )
+    except PaymentRequired as exc:
+        raise ValueError(f"{exc} Payment requirements: {exc.requirements}") from exc
     return report
+
+
+@mcp.tool()
+def quote(service: str) -> dict[str, Any]:
+    """Price of one run and where to pay it (null payment means free)."""
+    settings = get_settings()
+    svc = SERVICES.get(service.split(".", 1)[0])
+    if svc is None:
+        raise ValueError(f"Unknown service '{service}'.")
+    return {"service": ens_name(svc, settings), "payment": payment_info(svc, settings)}
 
 
 @mcp.tool()

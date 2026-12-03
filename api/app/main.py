@@ -10,15 +10,16 @@ from typing import Annotated, Any
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.mcp_server import mcp
+from app.payments import PaymentRequired
 from app.reports import list_reports, load_report, load_result_path, stats
 from app.runner import execute, execute_from_urls, safe_filename, temp_path
-from app.services import SERVICES, Service, ens_records, manifest, validate_file_count
+from app.services import SERVICES, Service, ens_records, manifest, payment_info, validate_file_count
 
 logging.basicConfig(
     level=logging.INFO,
@@ -67,6 +68,14 @@ class RunFromUrlsRequest(BaseModel):
     file_urls: list[str] = Field(min_length=1)
     noise_threshold_percent: float | None = None
     include_result: bool = False
+    payment_tx: str | None = None
+    payer: str | None = None
+
+
+@app.exception_handler(PaymentRequired)
+async def payment_required(_, exc: PaymentRequired) -> JSONResponse:
+    """HTTP 402 with what to pay, so clients (and agents) can pay and retry."""
+    return JSONResponse(status_code=402, content={"detail": str(exc), "payment": exc.requirements})
 
 
 def _service(label: str) -> Service:
@@ -92,6 +101,13 @@ async def service_manifest(label: str) -> dict[str, Any]:
     return manifest(_service(label), get_settings())
 
 
+@app.get("/services/{label}/quote")
+async def service_quote(label: str) -> dict[str, Any]:
+    """Price and where to pay. `payment` is null when the service is free."""
+    service = _service(label)
+    return {"service": manifest(service, get_settings())["name"], "payment": payment_info(service, get_settings())}
+
+
 @app.get("/services/{label}/reports")
 async def service_reports(label: str, limit: int = 50) -> dict[str, Any]:
     service = _service(label)
@@ -105,8 +121,14 @@ async def run_upload(
     label: str,
     files: Annotated[list[UploadFile], File(...)],
     noise_threshold_percent: Annotated[float | None, Form()] = None,
+    payment_tx: Annotated[str | None, Form()] = None,
+    payer: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
-    """Run a service on uploaded files (used by the web UI). Returns report + full result."""
+    """Run a service on uploaded files (used by the web UI). Returns report + full result.
+
+    When payments are on, `payment_tx` must pay this service (see /quote); `payer`,
+    if given, must be the wallet that sent it.
+    """
     service = _service(label)
     settings = get_settings()
     noise = noise_threshold_percent if noise_threshold_percent is not None else settings.default_noise_threshold_percent
@@ -126,7 +148,7 @@ async def run_upload(
             with open(path, "wb") as fh:
                 while chunk := await upload.read(65536):
                     fh.write(chunk)
-        report, output = await execute(service, paths, names, noise, settings)
+        report, output = await execute(service, paths, names, noise, settings, payment_tx, payer)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -142,7 +164,9 @@ async def run_from_urls(label: str, body: RunFromUrlsRequest) -> dict[str, Any]:
     settings = get_settings()
     noise = body.noise_threshold_percent if body.noise_threshold_percent is not None else settings.default_noise_threshold_percent
     try:
-        report, output = await execute_from_urls(service, body.file_urls, noise, settings)
+        report, output = await execute_from_urls(
+            service, body.file_urls, noise, settings, body.payment_tx, body.payer
+        )
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"report": report, "result": output} if body.include_result else {"report": report}

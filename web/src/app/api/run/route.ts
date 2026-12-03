@@ -1,39 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listServices } from "@/lib/ens";
+import { getSessionAddress } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Run a service chosen by ENS name. The run URL comes from the service's
- * manifest, whose address is in its ENS record agent-endpoint[web]. Only names
- * listed under our parent name are accepted.
+ * Run a service chosen by ENS name, for the signed-in wallet. The run URL comes
+ * from the service's manifest (ENS record agent-endpoint[web]). The API checks the
+ * payment on chain and that the signed-in wallet sent it (`payer`).
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const name = request.nextUrl.searchParams.get("name") ?? "";
-  const contentType = request.headers.get("content-type") ?? "";
-  if (!contentType.includes("multipart/form-data")) {
-    return NextResponse.json({ error: "Expected multipart/form-data." }, { status: 400 });
+  const payer = getSessionAddress(request);
+  if (!payer) {
+    return NextResponse.json({ error: "Sign in with your wallet first." }, { status: 401 });
   }
-
+  const name = request.nextUrl.searchParams.get("name") ?? "";
   const { services } = await listServices();
   const service = services.find((s) => s.name === name);
   const runUrl = service?.manifest?.endpoints?.run;
   if (!service || !runUrl) {
-    return NextResponse.json(
-      { error: `No runnable service named '${name}'.` },
-      { status: 404 },
-    );
+    return NextResponse.json({ error: `No runnable service named '${name}'.` }, { status: 404 });
   }
 
+  const form = await request.formData();
+  form.set("payer", payer);
   try {
-    const upstream = await fetch(runUrl, {
-      method: "POST",
-      headers: { "content-type": contentType },
-      body: request.body,
-      // @ts-expect-error Node fetch requires duplex when streaming a ReadableStream body
-      duplex: "half",
-    });
+    const upstream = await fetch(runUrl, { method: "POST", body: form });
     const text = await upstream.text();
     let payload: unknown;
     try {

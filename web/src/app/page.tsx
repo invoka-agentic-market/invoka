@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { parseUnits } from "viem";
+import { sepolia } from "wagmi/chains";
+import { useConnection, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
+import { WalletBar, type Session } from "@/components/WalletBar";
+import { erc20Abi } from "@/lib/wagmi";
 import type { GcmsApiResponse } from "@/types/gcms";
 
 interface ServiceEntry {
@@ -16,6 +21,10 @@ interface ServiceEntry {
   } | null;
   trackRecord: { runs: number; last_run_at: string | null } | null;
   codeMatchesEns: boolean | null;
+  address: string | null;
+  price: string | null;
+  payment: { chain: number; token: `0x${string}`; symbol: string; decimals: number } | null;
+  payeeMismatch: boolean;
 }
 
 interface ServicesResponse {
@@ -34,6 +43,7 @@ interface Report {
   inputs: { name: string; sha256: string; bytes: number }[];
   result_sha256: string;
   result_url: string;
+  payment: { tx: string; from: string; amount: string; symbol: string } | null;
 }
 
 const short = (hash?: string | null) => (hash ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : "—");
@@ -59,6 +69,15 @@ export default function HomePage() {
   const [report, setReport] = useState<Report | null>(null);
   const [result, setResult] = useState<GcmsApiResponse | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [step, setStep] = useState<string | null>(null);
+  const [walletRefresh, setWalletRefresh] = useState(0);
+  // A payment that was made but not used (the run failed): reuse it on retry.
+  const [unusedPayment, setUnusedPayment] = useState<{ service: string; tx: string } | null>(null);
+  const { address, chainId } = useConnection();
+  const { writeContractAsync } = useWriteContract();
+  const { switchChainAsync } = useSwitchChain();
+  const publicClient = usePublicClient({ chainId: sepolia.id });
 
   const loadServices = useCallback(async () => {
     setLoadingServices(true);
@@ -98,11 +117,40 @@ export default function HomePage() {
     setError(null);
   };
 
+  const isPaid = Boolean(service?.price && service?.payment);
+  const signedIn = Boolean(session && address && session.address === address.toLowerCase());
+
+  /** Send the price from the wallet to the service's ENS address. Returns the tx hash. */
+  const pay = async (s: ServiceEntry): Promise<string> => {
+    if (unusedPayment?.service === s.name) return unusedPayment.tx;
+    if (!s.payment || !s.price || !s.address) throw new Error(`${s.name} has no price or address on ENS.`);
+    if (s.payeeMismatch) throw new Error("The API's payee differs from the ENS address. Not paying.");
+    if (chainId !== sepolia.id) await switchChainAsync({ chainId: sepolia.id });
+    setStep(`Confirm the payment of ${s.price} in your wallet…`);
+    const amount = parseUnits(s.price.split(" ")[0], s.payment.decimals);
+    const hash = await writeContractAsync({
+      address: s.payment.token,
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [s.address as `0x${string}`, amount],
+      chainId: sepolia.id,
+    });
+    setStep("Waiting for the payment to be confirmed on Sepolia…");
+    await publicClient?.waitForTransactionReceipt({ hash });
+    setUnusedPayment({ service: s.name, tx: hash });
+    setWalletRefresh((n) => n + 1);
+    return hash;
+  };
+
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!service) return;
     if (!fileCountOk) {
       setError(`${service.name} needs ${minFiles === maxFiles ? minFiles : `${minFiles}–${maxFiles}`} file(s).`);
+      return;
+    }
+    if (!signedIn) {
+      setError("Connect and sign in with your wallet first.");
       return;
     }
     setIsRunning(true);
@@ -111,7 +159,10 @@ export default function HomePage() {
     setReport(null);
     const started = performance.now();
     try {
+      const paymentTx = isPaid ? await pay(service) : null;
+      setStep("Running the analysis…");
       const form = new FormData();
+      if (paymentTx) form.append("payment_tx", paymentTx);
       for (const file of files) form.append("files", file);
       const noise = Number.parseFloat(noiseThreshold);
       form.append("noise_threshold_percent", Number.isFinite(noise) ? String(noise) : "2.5");
@@ -122,14 +173,16 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || data.error || `Request failed (${res.status})`);
+      setUnusedPayment(null);
       setReport(data.report as Report);
       setResult(data.result as GcmsApiResponse);
       setElapsedMs(Math.round(performance.now() - started));
       void loadServices();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Run failed.");
+      setError(err instanceof Error ? err.message.split("\n")[0] : "Run failed.");
     } finally {
       setIsRunning(false);
+      setStep(null);
     }
   };
 
@@ -142,6 +195,8 @@ export default function HomePage() {
             Call any service by its ENS name.
           </p>
         </div>
+        <div className="flex flex-col items-end gap-2">
+        <WalletBar onSession={setSession} refreshKey={walletRefresh} />
         {directory && !directory.error && (
           <div className="text-xs text-gray-400 text-right">
             <div>
@@ -157,6 +212,7 @@ export default function HomePage() {
             </div>
           </div>
         )}
+        </div>
       </header>
 
       <section className="space-y-3">
@@ -196,6 +252,7 @@ export default function HomePage() {
               <div className="font-mono text-sm text-white break-all">{s.name}</div>
               <p className="text-xs text-gray-400 mt-2 line-clamp-3">{s.records.description}</p>
               <div className="flex flex-wrap gap-1.5 mt-3">
+                <Badge ok={s.payeeMismatch ? false : null}>{s.price ?? "free"}</Badge>
                 <Badge ok={s.trackRecord ? s.trackRecord.runs > 0 : null}>
                   {s.trackRecord ? `${s.trackRecord.runs} run(s)` : "no reports"}
                 </Badge>
@@ -292,13 +349,30 @@ export default function HomePage() {
             </div>
             <button
               type="submit"
-              disabled={isRunning || !service || !fileCountOk}
+              disabled={isRunning || !service || !fileCountOk || !signedIn}
               className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 disabled:text-gray-400 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors break-all"
             >
-              {isRunning ? "Running…" : service ? `Run ${service.name}` : "Run"}
+              {isRunning
+                ? "Working…"
+                : !service
+                  ? "Run"
+                  : isPaid
+                    ? unusedPayment?.service === service.name
+                      ? `Retry ${service.label} (already paid)`
+                      : `Pay ${service.price} & run ${service.label}`
+                    : `Run ${service.name}`}
             </button>
           </div>
         </div>
+        {!signedIn && (
+          <p className="text-xs text-amber-300">Connect and sign in with your wallet (top right) to run a service.</p>
+        )}
+        {step && <p className="text-xs text-blue-300">{step}</p>}
+        {isPaid && service?.address && (
+          <p className="text-xs text-gray-500">
+            Payment goes to <span className="font-mono">{service.name}</span> ({service.address}), the address on its ENS name.
+          </p>
+        )}
       </form>
 
       {error && (
@@ -318,6 +392,15 @@ export default function HomePage() {
             <div><span className="text-gray-500">time</span> {report.created_at}</div>
             <div><span className="text-gray-500">code</span> {short(report.code_sha256)}</div>
             <div><span className="text-gray-500">result</span> {short(report.result_sha256)}</div>
+            {report.payment && (
+              <div className="sm:col-span-2">
+                <span className="text-gray-500">paid</span> {report.payment.amount} {report.payment.symbol} from{" "}
+                {short(report.payment.from)} ·{" "}
+                <a className="text-blue-400 hover:text-blue-300" href={`https://sepolia.etherscan.io/tx/${report.payment.tx}`} target="_blank" rel="noreferrer">
+                  {short(report.payment.tx)}
+                </a>
+              </div>
+            )}
             {report.inputs.map((input) => (
               <div key={input.sha256}>
                 <span className="text-gray-500">input</span> {input.name} {short(input.sha256)}

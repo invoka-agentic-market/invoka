@@ -7,14 +7,15 @@
 Every service has its own ENS name, for example `gcms-profile.invoka.eth`.
 The name's records say what the service does, where to call it, which code it runs and where its past reports are.
 A person (through the web app) or an AI agent (through MCP) only needs the name: everything else is read from ENS.
+Users sign in with their wallet and pay the service's ENS name in test USDC; the service checks the payment on chain before it runs.
 
 Any service can be published this way. The first ones analyse GC-MS data (`.mzML` files) for phytochemistry.
 
-| ENS name | What it does | Files |
-| --- | --- | --- |
-| `gcms-profile.invoka.eth` | Finds and integrates peaks; returns a peak table (retention time, area %) | 1 |
-| `gcms-identify.invoka.eth` | Peaks + compound identification against the MoNA spectral library | 1 |
-| `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 |
+| ENS name | What it does | Files | Price |
+| --- | --- | --- | --- |
+| `gcms-profile.invoka.eth` | Finds and integrates peaks; returns a peak table (retention time, area %) | 1 | 0.50 USDC |
+| `gcms-identify.invoka.eth` | Peaks + compound identification against the MoNA spectral library | 1 | 1.00 USDC |
+| `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 | 1.00 USDC |
 
 
 ## How it works
@@ -39,7 +40,8 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 2. **Find.** A client reads `xyz.invoka.services` on the parent name to list services, then reads each service's records.
 3. **Check.** Before using a service, the client reads its track record (`xyz.invoka.reports`: past runs with input and result hashes)
    and compares the code hash on ENS (`xyz.invoka.code`) with the one the endpoint reports. A mismatch means the service changed its code without updating its name.
-4. **Run.** The client calls the run URL from the records. Every run produces a report: input file hashes, code hash, parameters, result hash and a summary. The report becomes part of the track record.
+4. **Pay.** The user's wallet sends the price (`xyz.invoka.price`) in test USDC to the address on the service's ENS name (`addr`). Nobody else moves money: not the web app, not an AI agent.
+5. **Run.** The client calls the run URL from the records with the payment transaction hash. The API reads the transaction from Sepolia and checks token, recipient, amount and payer; each payment is good for one run. Every run produces a report: payment, input file hashes, code hash, parameters, result hash and a summary. The report becomes part of the track record.
 
 ## ENS records of a service
 
@@ -53,6 +55,9 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 | `xyz.invoka.service` | `{"v":1,"input":"mzML","files":"1","run":"https://api…/run-from-urls"}` | clients |
 | `xyz.invoka.code` | SHA-256 of the analysis code | verification |
 | `xyz.invoka.reports` | `https://api…/services/gcms-profile/reports` | track record |
+| `xyz.invoka.price` | `0.50 USDC` | payment |
+| `xyz.invoka.payment` | `{"chain":11155111,"token":"0x240b…14aa","symbol":"USDC","decimals":6}` | payment |
+| `addr` (ETH address) | the wallet that receives payments | payment |
 
 The parent name holds `description`, `url`, `agent-endpoint[mcp]` and `xyz.invoka.services` (the list of services).
 
@@ -104,6 +109,16 @@ pnpm install && pnpm dev
 
 Open http://localhost:3000. Before the records are on ENS, the app shows the records the API *would* publish, marked "not on ENS yet". After publishing it reads them from ENS.
 
+## Sign in and pay (web app)
+
+1. Set `PAYEE_ADDRESS` in `api/.env` (the wallet that receives USDC), restart the API and run `pnpm publish-records` in `ens/`. That publishes the price and the `addr` record of every service. Without `PAYEE_ADDRESS`, runs are free.
+2. Set `SESSION_SECRET` in `web/.env.local` to a long random string.
+3. In the app: **Connect wallet** (MetaMask on Sepolia), then **Sign in** (a signed message, no gas).
+4. **Get 100 test USDC** mints the Sepolia test USDC (`0x240b0316Df57887DBBE58b586508b19e633a14aa`, which anyone can mint).
+5. Pick a service, add the `.mzML` file(s) and click **Pay … & run**. The wallet sends the price to the service's ENS address, the API checks the transaction and runs, and the report shows the payment with an Etherscan link.
+
+If the run fails after paying, the payment is not used up: the button turns into **Retry (already paid)**.
+
 Docker: `cd api && docker compose up --build` (reports are kept in a volume).
 
 Tests: `cd api && .venv/bin/python -m pytest`.
@@ -151,7 +166,7 @@ Two ways, both in [docs/agents.md](docs/agents.md):
   ```bash
   claude mcp add --transport http gcms https://<api-host>/mcp
   ```
-  Tools: `list_services`, `run_service`, `get_reports`, `get_report`.
+  Tools: `list_services`, `quote`, `run_service`, `get_reports`, `get_report`.
 
 ## API
 
@@ -159,17 +174,20 @@ Two ways, both in [docs/agents.md](docs/agents.md):
 | --- | --- | --- |
 | GET | `/services` | All service manifests |
 | GET | `/services/{label}` | One manifest (`agent-endpoint[web]`) |
-| POST | `/services/{label}/run` | Run with uploaded files (multipart `files`, `noise_threshold_percent`) → report + result |
-| POST | `/services/{label}/run-from-urls` | Run with `{"file_urls": [...]}` → report (add `"include_result": true` for the full result) |
+| POST | `/services/{label}/run` | Run with uploaded files (multipart `files`, `noise_threshold_percent`, `payment_tx`, `payer`) → report + result |
+| POST | `/services/{label}/run-from-urls` | Run with `{"file_urls": [...], "payment_tx": "0x…"}` → report (add `"include_result": true` for the full result) |
+| GET | `/services/{label}/quote` | Price and where to pay (`payment` is null when free) |
 | GET | `/services/{label}/reports` | Track record: run count and recent reports |
 | GET | `/reports/{id}` · `/reports/{id}/result` | One report and its full result |
 | GET | `/ens/records` | The records to publish on ENS |
 | POST | `/mcp` | MCP (streamable HTTP) |
 | GET | `/healthcheck` | Health |
 
+A paid run without a valid `payment_tx` returns **HTTP 402** with what to pay: `{"detail": "...", "payment": {"chain_id", "token", "amount", "amount_units", "pay_to", "pay_to_ens"}}`.
+
 ## Add a new service
 
-1. Add a `Service(...)` entry in `api/app/services.py` (label, title, description, file counts) and, if needed, its analysis code.
+1. Add a `Service(...)` entry in `api/app/services.py` (label, title, description, file counts, price) and, if needed, its analysis code.
 2. Restart the API and run `pnpm publish-records` in `ens/`. The new subname, its records and the updated service list go on ENS.
 
 ## Status and known limits
@@ -179,7 +197,7 @@ Two ways, both in [docs/agents.md](docs/agents.md):
 - `agent-context` and `agent-endpoint[...]` follow ENSIP-26, which is still a draft.
 - Reports are stored as files on the API host. They prove what the service *says* it ran (hashes), not who ran it. Signing reports and recording them on chain is the next step.
 - `run-from-urls` downloads any public URL it is given. Before a public deployment, limit file size (`MAX_DOWNLOAD_MB`) and block private network addresses.
-- No payments yet. Only ENS is in scope.
+- Payments are a plain ERC-20 transfer, checked after the fact. There is no escrow or refund: if a service takes the money and fails, the payment can be retried but not returned. Payments are tracked as files on the API host.
 
 ## Publishing under another parent name
 

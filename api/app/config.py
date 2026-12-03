@@ -33,6 +33,18 @@ class Settings:
     mona_concurrency: int = 5
     mona_timeout_seconds: float = 10.0
     default_noise_threshold_percent: float = 2.5
+    # Payments. They are enabled when payee_address is set; otherwise runs are free.
+    payee_address: str = ""
+    rpc_url: str = "https://ethereum-sepolia-rpc.publicnode.com"
+    chain_id: int = 11155111
+    payment_token: str = "0x240b0316Df57887DBBE58b586508b19e633a14aa"
+    payment_symbol: str = "USDC"
+    payment_decimals: int = 6
+    payments_dir: Path = Path("data/payments")
+
+    @property
+    def payments_enabled(self) -> bool:
+        return bool(self.payee_address)
 
 
 def get_settings() -> Settings:
@@ -54,4 +66,13 @@ def get_settings() -> Settings:
         default_noise_threshold_percent=float(
             os.getenv("DEFAULT_NOISE_THRESHOLD_PERCENT", "2.5")
         ),
+        payee_address=os.getenv("PAYEE_ADDRESS", "").strip(),
+        rpc_url=os.getenv("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com"),
+        chain_id=int(os.getenv("CHAIN_ID", "11155111")),
+        payment_token=os.getenv(
+            "PAYMENT_TOKEN", "0x240b0316Df57887DBBE58b586508b19e633a14aa"
+        ).strip(),
+        payment_symbol=os.getenv("PAYMENT_SYMBOL", "USDC"),
+        payment_decimals=int(os.getenv("PAYMENT_DECIMALS", "6")),
+        payments_dir=Path(os.getenv("PAYMENTS_DIR", "data/payments")),
     )

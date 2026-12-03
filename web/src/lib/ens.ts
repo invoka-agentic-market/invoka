@@ -18,13 +18,15 @@ export const SERVICE_KEYS = [
   `${RECORD_PREFIX}.service`,
   `${RECORD_PREFIX}.code`,
   `${RECORD_PREFIX}.reports`,
+  `${RECORD_PREFIX}.price`,
+  `${RECORD_PREFIX}.payment`,
 ];
 
 export const ensChain = process.env.ENS_CHAIN === "mainnet" ? mainnet : sepolia;
 export const parentName = (process.env.ENS_PARENT_NAME || "invoka.eth").toLowerCase();
 export const apiUrl = (process.env.API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
-const client = createPublicClient({
+export const ensClient = createPublicClient({
   chain: ensChain,
   transport: http(process.env.RPC_URL || undefined),
 });
@@ -41,14 +43,23 @@ export interface ServiceEntry {
     code_sha256?: string;
     input?: { min_files: number; max_files: number };
     endpoints?: { run: string; reports: string };
+    payment?: { pay_to: string; amount: string } | null;
   } | null;
+  /** ENS addr record: the wallet that gets paid. */
+  address: string | null;
+  /** Price from ENS, e.g. "0.50 USDC"; null when free. */
+  price: string | null;
+  /** Token from ENS (`xyz.invoka.payment`). */
+  payment: { chain: number; token: `0x${string}`; symbol: string; decimals: number } | null;
+  /** True when the API asks to be paid somewhere other than the ENS address. */
+  payeeMismatch: boolean;
   trackRecord: { runs: number; last_run_at: string | null } | null;
   codeMatchesEns: boolean | null;
 }
 
 async function readText(name: string, key: string): Promise<string | null> {
   try {
-    return (await client.getEnsText({ name: normalize(name), key })) ?? null;
+    return (await ensClient.getEnsText({ name: normalize(name), key })) ?? null;
   } catch {
     return null;
   }
@@ -64,6 +75,22 @@ async function getJson<T>(url: string | null | undefined): Promise<T | null> {
   try {
     const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
     return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readAddress(name: string): Promise<string | null> {
+  try {
+    return (await ensClient.getEnsAddress({ name: normalize(name) })) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function parseJson<T>(value: string | null | undefined): T | null {
+  try {
+    return value ? (JSON.parse(value) as T) : null;
   } catch {
     return null;
   }
@@ -100,7 +127,13 @@ export async function listServices(): Promise<{
         records[`${RECORD_PREFIX}.reports`],
       );
       const codeOnEns = records[`${RECORD_PREFIX}.code`];
+      const address = source === "ens" ? await readAddress(name) : manifest?.payment?.pay_to ?? null;
+      const payTo = manifest?.payment?.pay_to;
       return {
+        address,
+        price: records[`${RECORD_PREFIX}.price`] ?? null,
+        payment: parseJson<ServiceEntry["payment"]>(records[`${RECORD_PREFIX}.payment`]),
+        payeeMismatch: Boolean(payTo && address && payTo.toLowerCase() !== address.toLowerCase()),
         name,
         label: name.split(".")[0],
         onEns: source === "ens",

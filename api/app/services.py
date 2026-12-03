@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.payments import requirements
 from app.gcms import analyze_gcms_files
 from app.mona import identify_top_peaks
 
@@ -34,6 +35,8 @@ class Service:
     min_files: int
     max_files: int
     identify: bool = False
+    # Price per run, in the payment token (USDC). Charged only when payments are enabled.
+    price: str = "0.50"
 
 
 SERVICES: dict[str, Service] = {
@@ -59,6 +62,7 @@ SERVICES: dict[str, Service] = {
             min_files=1,
             max_files=1,
             identify=True,
+            price="1.00",
         ),
         Service(
             label="gcms-compare",
@@ -69,6 +73,7 @@ SERVICES: dict[str, Service] = {
             ),
             min_files=2,
             max_files=10,
+            price="1.00",
         ),
     )
 }
@@ -118,10 +123,18 @@ def manifest(service: Service, settings: Settings) -> dict[str, Any]:
                 }
             },
         },
-        "output": "A report (input hashes, code hash, summary) plus the full result JSON.",
+        "output": "A report (input hashes, code hash, payment, summary) plus the full result JSON.",
+        "payment": payment_info(service, settings),
         "endpoints": service_urls(service, settings),
         "mcp_tool": {"name": "run_service", "arguments": {"service": service.label}},
     }
+
+
+def payment_info(service: Service, settings: Settings) -> dict[str, Any] | None:
+    """Payment requirements, or None when the API runs for free."""
+    if not settings.payments_enabled:
+        return None
+    return requirements(settings, service.price, ens_name(service, settings))
 
 
 def service_records(service: Service, settings: Settings) -> dict[str, str]:
@@ -139,13 +152,18 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         f"or POST JSON {{\"file_urls\": [...]}} to {urls['run_from_urls']}. "
         "Every run returns a report with input and result hashes."
     )
+    if settings.payments_enabled:
+        agent_context += (
+            f" Price: {service.price} {settings.payment_symbol} per run, paid to this ENS name's "
+            "address; pass the transaction hash as payment_tx."
+        )
     compact = {
         "v": 1,
         "input": "mzML",
         "files": files,
         "run": urls["run_from_urls"],
     }
-    return {
+    records = {
         "description": service.description,
         "url": urls["manifest"],
         "agent-context": agent_context,
@@ -155,6 +173,18 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         f"{RECORD_PREFIX}.code": code_sha256(),
         f"{RECORD_PREFIX}.reports": urls["reports"],
     }
+    if settings.payments_enabled:
+        records[f"{RECORD_PREFIX}.price"] = f"{service.price} {settings.payment_symbol}"
+        records[f"{RECORD_PREFIX}.payment"] = json.dumps(
+            {
+                "chain": settings.chain_id,
+                "token": settings.payment_token,
+                "symbol": settings.payment_symbol,
+                "decimals": settings.payment_decimals,
+            },
+            separators=(",", ":"),
+        )
+    return records
 
 
 def parent_records(settings: Settings) -> dict[str, str]:
@@ -176,7 +206,12 @@ def ens_records(settings: Settings) -> dict[str, Any]:
             "records": parent_records(settings),
         },
         "services": [
-            {"name": ens_name(s, settings), "records": service_records(s, settings)}
+            {
+                "name": ens_name(s, settings),
+                "records": service_records(s, settings),
+                # ENS addr record (ETH coin type): who gets paid for this service.
+                "address": settings.payee_address or None,
+            }
             for s in SERVICES.values()
         ],
     }

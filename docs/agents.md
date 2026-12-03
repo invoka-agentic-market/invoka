@@ -21,8 +21,9 @@ agent                         ENS (read only)                         service AP
 
 1. **Find.** The LLM picks a service from `description` and `agent-context`. `agent-context` is plain text written for an LLM: what the service does, what input it takes and how to call it.
 2. **Check.** The agent reads the service's track record: how many runs, recent report hashes, and whether the code hash on ENS matches the code the endpoint says it runs. It can refuse a service with no history or a code mismatch.
-3. **Run.** The run URL comes from ENS, never from the prompt. Inputs are public file URLs (agents cannot upload files through MCP).
-4. **Use the report.** The summary (top peaks, matches, comparison verdict) is small enough for the LLM to reason about. `result_url` points to the full JSON if needed. The input and result hashes let anyone check later that this result came from these files.
+3. **Pay.** Paid services publish a price (`xyz.invoka.price`) and a payee (`addr`) on ENS. The agent never pays: it tells the user what to pay and where, the user's wallet sends it, and the agent passes the transaction hash as `payment_tx`. Without it, `run_service` returns `payment_required` with the amount and address.
+4. **Run.** The run URL comes from ENS, never from the prompt. Inputs are public file URLs (agents cannot upload files through MCP).
+5. **Use the report.** The summary (top peaks, matches, comparison verdict) is small enough for the LLM to reason about. `result_url` points to the full JSON if needed. The input and result hashes let anyone check later that this result came from these files.
 
 ## Two MCP servers, two roles
 
@@ -31,7 +32,7 @@ agent                         ENS (read only)                         service AP
 | Where it runs | Next to the agent (stdio) | On the service host (HTTP) |
 | Knows about | Any service under a parent ENS name | Only its own services |
 | How the agent finds it | Installed once | URL from the `agent-endpoint[mcp]` record |
-| Tools | `find_services`, `describe_service`, `run_service` | `list_services`, `run_service`, `get_reports`, `get_report` |
+| Tools | `find_services`, `describe_service`, `run_service` | `list_services`, `quote`, `run_service`, `get_reports`, `get_report` |
 
 Use the **directory MCP** for the demo: "my agent found a service by ENS name, checked it, used it".
 The **service MCP** is what a third-party agent connects to after reading `agent-endpoint[mcp]` from ENS. It is the standard way an ENS name points to an agent.

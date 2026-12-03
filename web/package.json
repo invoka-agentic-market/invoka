@@ -9,11 +9,13 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
     "next": "^15.3.0",
     "plotly.js-dist-min": "^3.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "viem": "^2.58.8"
+    "viem": "^2.58.8",
+    "wagmi": "^3.7.12"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

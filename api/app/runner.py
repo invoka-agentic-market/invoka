@@ -1,4 +1,4 @@
-"""Run a service on local files or on file URLs and record a report."""
+"""Run a service on local files or on file URLs, charge for it, and record a report."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlparse
 import httpx
 
 from app.config import Settings
+from app.payments import release, verify_and_claim
 from app.reports import file_sha256, save_report
 from app.services import Service, code_sha256, ens_name, run_service, summarize, validate_file_count
 from app.storage import download_file
@@ -25,14 +26,29 @@ def temp_path(name: str) -> Path:
     return Path(tempfile.gettempdir()) / f"{uuid.uuid4()}_{name}"
 
 
-async def execute(
+async def charge(
+    service: Service, settings: Settings, payment_tx: str | None, payer: str | None
+) -> dict[str, Any] | None:
+    """Check and claim the payment for one run. None when payments are off."""
+    if not settings.payments_enabled:
+        return None
+    return await verify_and_claim(
+        settings,
+        price=service.price,
+        ens_name=ens_name(service, settings),
+        tx_hash=payment_tx,
+        expected_payer=payer,
+    )
+
+
+async def _analyze(
     service: Service,
     paths: list[Path],
     names: list[str],
     noise_threshold_percent: float,
     settings: Settings,
+    payment: dict[str, Any] | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Run the service and save its report. Returns (report, full_output)."""
     inputs = [
         {"name": name, "sha256": file_sha256(path), "bytes": path.stat().st_size}
         for path, name in zip(paths, names)
@@ -47,8 +63,29 @@ async def execute(
         params={"noise_threshold_percent": noise_threshold_percent},
         output=output,
         summary=summarize(output),
+        payment=payment,
     )
     return report, output
+
+
+async def execute(
+    service: Service,
+    paths: list[Path],
+    names: list[str],
+    noise_threshold_percent: float,
+    settings: Settings,
+    payment_tx: str | None = None,
+    payer: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Charge, run the service on local files and save its report. Returns (report, output)."""
+    validate_file_count(service, len(paths))
+    payment = await charge(service, settings, payment_tx, payer)
+    try:
+        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment)
+    except Exception:
+        if payment:
+            release(settings, payment["tx"])
+        raise
 
 
 async def execute_from_urls(
@@ -56,9 +93,12 @@ async def execute_from_urls(
     file_urls: list[str],
     noise_threshold_percent: float,
     settings: Settings,
+    payment_tx: str | None = None,
+    payer: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Download the files, run the service, always clean up."""
+    """Charge first (so unpaid calls download nothing), then download, run, clean up."""
     validate_file_count(service, len(file_urls))
+    payment = await charge(service, settings, payment_tx, payer)
     paths: list[Path] = []
     names: list[str] = []
     try:
@@ -71,7 +111,11 @@ async def execute_from_urls(
                 await download_file(
                     client, url, path, settings.max_download_mb * 1024 * 1024
                 )
-        return await execute(service, paths, names, noise_threshold_percent, settings)
+        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment)
+    except Exception:
+        if payment:
+            release(settings, payment["tx"])
+        raise
     finally:
         for path in paths:
             path.unlink(missing_ok=True)
