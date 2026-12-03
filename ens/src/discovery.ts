@@ -1,0 +1,135 @@
+/**
+ * Read-only side: find services by ENS name, check their track record, call them.
+ * Used by the CLI and by the MCP server (src/mcp.ts) that AI agents connect to.
+ */
+import { normalize } from "viem/ens";
+import {
+  CODE_KEY,
+  REPORTS_KEY,
+  SERVICE_KEY,
+  SERVICE_RECORD_KEYS,
+  SERVICES_KEY,
+  defaultParent,
+  publicClient,
+} from "./config.js";
+
+export type Records = Record<string, string | null>;
+
+export interface ServiceInfo {
+  name: string;
+  records: Records;
+  /** Parsed `xyz.invoka.service` record. */
+  service: { v: number; input: string; files: string; run: string } | null;
+}
+
+export interface TrackRecord {
+  runs: number;
+  last_run_at: string | null;
+  recent: { id: string; created_at: string; code_sha256: string; result_sha256: string }[];
+  /** True when the code hash the endpoint reports matches the one on ENS. */
+  code_matches_ens: boolean | null;
+}
+
+export async function readText(name: string, key: string): Promise<string | null> {
+  try {
+    return (await publicClient.getEnsText({ name: normalize(name), key })) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readRecords(name: string, keys: readonly string[]): Promise<Records> {
+  const values = await Promise.all(keys.map((k) => readText(name, k)));
+  return Object.fromEntries(keys.map((k, i) => [k, values[i]]));
+}
+
+/** Labels listed on the parent name, e.g. ["gcms-profile", ...] -> full ENS names. */
+export async function listServiceNames(parent = defaultParent): Promise<string[]> {
+  const list = await readText(parent, SERVICES_KEY);
+  if (!list) return [];
+  return list
+    .split(",")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((label) => `${label}.${parent}`);
+}
+
+export async function describeService(name: string): Promise<ServiceInfo> {
+  const records = await readRecords(name, SERVICE_RECORD_KEYS);
+  let service: ServiceInfo["service"] = null;
+  try {
+    service = records[SERVICE_KEY] ? JSON.parse(records[SERVICE_KEY]!) : null;
+  } catch {
+    service = null;
+  }
+  return { name, records, service };
+}
+
+/** All services under a parent name, optionally filtered by a free-text query. */
+export async function findServices(query?: string, parent = defaultParent): Promise<ServiceInfo[]> {
+  const names = await listServiceNames(parent);
+  const infos = await Promise.all(names.map(describeService));
+  if (!query) return infos;
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return infos.filter((info) => {
+    const text = [info.name, info.records.description, info.records["agent-context"]]
+      .join(" ")
+      .toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/** Past runs (from the reports URL on ENS) and whether the endpoint runs the code ENS says. */
+export async function trackRecord(info: ServiceInfo): Promise<TrackRecord | null> {
+  const reportsUrl = info.records[REPORTS_KEY];
+  if (!reportsUrl) return null;
+  const res = await fetch(`${reportsUrl}?limit=5`);
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    stats: { runs: number; last_run_at: string | null };
+    reports: TrackRecord["recent"];
+  };
+
+  let codeMatches: boolean | null = null;
+  const manifestUrl = info.records["agent-endpoint[web]"];
+  if (manifestUrl && info.records[CODE_KEY]) {
+    try {
+      const manifest = (await (await fetch(manifestUrl)).json()) as { code_sha256?: string };
+      codeMatches = manifest.code_sha256 === info.records[CODE_KEY];
+    } catch {
+      codeMatches = null;
+    }
+  }
+  return {
+    ...data.stats,
+    recent: data.reports.map(({ id, created_at, code_sha256, result_sha256 }) => ({
+      id,
+      created_at,
+      code_sha256,
+      result_sha256,
+    })),
+    code_matches_ens: codeMatches,
+  };
+}
+
+/** Resolve the run URL from ENS and call the service with public file URLs. */
+export async function callService(
+  name: string,
+  fileUrls: string[],
+  noiseThresholdPercent?: number,
+): Promise<unknown> {
+  const info = await describeService(name);
+  const runUrl = info.service?.run;
+  if (!runUrl) throw new Error(`${name} has no ${SERVICE_KEY} record with a run URL.`);
+  const res = await fetch(runUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      file_urls: fileUrls,
+      noise_threshold_percent: noiseThresholdPercent ?? null,
+    }),
+  });
+  const body = await res.json().catch(() => ({ error: res.statusText }));
+  if (!res.ok) throw new Error(`${name} failed (${res.status}): ${JSON.stringify(body)}`);
+  return body;
+}

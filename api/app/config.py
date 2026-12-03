@@ -1,0 +1,57 @@
+"""Application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _csv(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+@dataclass(frozen=True)
+class Settings:
+    port: int = 8000
+    # Public base URL of this API. It is what gets written into ENS records.
+    public_url: str = "http://localhost:8000"
+    # ENS name that owns the service subnames, e.g. "invoka.eth".
+    ens_parent_name: str = "invoka.eth"
+    ens_chain: str = "sepolia"
+    reports_dir: Path = Path("data/reports")
+    # Extra Host headers accepted by the MCP endpoint (localhost is always allowed).
+    mcp_allowed_hosts: list[str] = field(default_factory=list)
+    max_download_mb: int = 500
+    mona_api_url: str = "https://mona.fiehnlab.ucdavis.edu/rest/similarity/search"
+    mona_min_similarity: int = 500
+    mona_max_peaks: int = 50
+    mona_concurrency: int = 5
+    mona_timeout_seconds: float = 10.0
+    default_noise_threshold_percent: float = 2.5
+
+
+def get_settings() -> Settings:
+    return Settings(
+        port=int(os.getenv("PORT", "8000")),
+        public_url=os.getenv("PUBLIC_URL", "http://localhost:8000").rstrip("/"),
+        ens_parent_name=os.getenv("ENS_PARENT_NAME", "invoka.eth").strip().lower(),
+        ens_chain=os.getenv("ENS_CHAIN", "sepolia"),
+        reports_dir=Path(os.getenv("REPORTS_DIR", "data/reports")),
+        mcp_allowed_hosts=_csv(os.getenv("MCP_ALLOWED_HOSTS", "")),
+        max_download_mb=int(os.getenv("MAX_DOWNLOAD_MB", "500")),
+        mona_api_url=os.getenv(
+            "MONA_API_URL", "https://mona.fiehnlab.ucdavis.edu/rest/similarity/search"
+        ),
+        mona_min_similarity=int(os.getenv("MONA_MIN_SIMILARITY", "500")),
+        mona_max_peaks=int(os.getenv("MONA_MAX_PEAKS", "50")),
+        mona_concurrency=int(os.getenv("MONA_CONCURRENCY", "5")),
+        mona_timeout_seconds=float(os.getenv("MONA_TIMEOUT_SECONDS", "10.0")),
+        default_noise_threshold_percent=float(
+            os.getenv("DEFAULT_NOISE_THRESHOLD_PERCENT", "2.5")
+        ),
+    )

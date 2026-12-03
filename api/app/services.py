@@ -1,0 +1,272 @@
+"""Service catalog: each analysis service is published as one ENS subname.
+
+`gcms-profile` becomes `gcms-profile.<ENS_PARENT_NAME>`, and so on. The records
+that describe a service on ENS are built here, so the API and its ENS records
+can never disagree.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from app.config import Settings
+from app.gcms import analyze_gcms_files
+from app.mona import identify_top_peaks
+
+# Prefix for our own ENS text record keys (reverse-domain style).
+# Change it together with the project name.
+RECORD_PREFIX = "xyz.invoka"
+
+_APP_DIR = Path(__file__).resolve().parent
+_CODE_FILES = ("gcms.py", "comparison.py", "mona.py", "services.py")
+
+
+@dataclass(frozen=True)
+class Service:
+    label: str
+    title: str
+    description: str
+    min_files: int
+    max_files: int
+    identify: bool = False
+
+
+SERVICES: dict[str, Service] = {
+    s.label: s
+    for s in (
+        Service(
+            label="gcms-profile",
+            title="GC-MS peak profile",
+            description=(
+                "Detects and integrates chromatographic peaks in one GC-MS run "
+                "and returns a peak table with retention times and area %."
+            ),
+            min_files=1,
+            max_files=1,
+        ),
+        Service(
+            label="gcms-identify",
+            title="GC-MS compound identification",
+            description=(
+                "Detects peaks in one GC-MS run and matches their mass spectra "
+                "against the MassBank of North America (MoNA) library."
+            ),
+            min_files=1,
+            max_files=1,
+            identify=True,
+        ),
+        Service(
+            label="gcms-compare",
+            title="GC-MS sample comparison",
+            description=(
+                "Compares two or more GC-MS runs: retention-time alignment, TIC "
+                "correlation, matched peaks, spectral PCA and a similarity verdict."
+            ),
+            min_files=2,
+            max_files=10,
+        ),
+    )
+}
+
+
+def code_sha256() -> str:
+    """Hash of the analysis code. Published on ENS so anyone can check what a name runs."""
+    digest = hashlib.sha256()
+    for name in _CODE_FILES:
+        digest.update(name.encode())
+        digest.update((_APP_DIR / name).read_bytes())
+    return digest.hexdigest()
+
+
+def ens_name(service: Service, settings: Settings) -> str:
+    return f"{service.label}.{settings.ens_parent_name}"
+
+
+def service_urls(service: Service, settings: Settings) -> dict[str, str]:
+    base = f"{settings.public_url}/services/{service.label}"
+    return {
+        "manifest": base,
+        "run": f"{base}/run",
+        "run_from_urls": f"{base}/run-from-urls",
+        "reports": f"{base}/reports",
+        "mcp": f"{settings.public_url}/mcp",
+    }
+
+
+def manifest(service: Service, settings: Settings) -> dict[str, Any]:
+    """Machine-readable description of a service (served at agent-endpoint[web])."""
+    return {
+        "name": ens_name(service, settings),
+        "label": service.label,
+        "title": service.title,
+        "description": service.description,
+        "code_sha256": code_sha256(),
+        "input": {
+            "format": "mzML or mzML.gz",
+            "min_files": service.min_files,
+            "max_files": service.max_files,
+            "params": {
+                "noise_threshold_percent": {
+                    "type": "number",
+                    "default": settings.default_noise_threshold_percent,
+                    "description": "Peaks below this % of the max TIC are ignored.",
+                }
+            },
+        },
+        "output": "A report (input hashes, code hash, summary) plus the full result JSON.",
+        "endpoints": service_urls(service, settings),
+        "mcp_tool": {"name": "run_service", "arguments": {"service": service.label}},
+    }
+
+
+def service_records(service: Service, settings: Settings) -> dict[str, str]:
+    """ENS text records for one service subname."""
+    urls = service_urls(service, settings)
+    files = (
+        f"{service.min_files}"
+        if service.min_files == service.max_files
+        else f"{service.min_files}-{service.max_files}"
+    )
+    agent_context = (
+        f"{service.title}. {service.description} "
+        f"Input: {files} mzML file URL(s). "
+        f"Call the MCP tool run_service with service=\"{service.label}\", "
+        f"or POST JSON {{\"file_urls\": [...]}} to {urls['run_from_urls']}. "
+        "Every run returns a report with input and result hashes."
+    )
+    compact = {
+        "v": 1,
+        "input": "mzML",
+        "files": files,
+        "run": urls["run_from_urls"],
+    }
+    return {
+        "description": service.description,
+        "url": urls["manifest"],
+        "agent-context": agent_context,
+        "agent-endpoint[mcp]": urls["mcp"],
+        "agent-endpoint[web]": urls["manifest"],
+        f"{RECORD_PREFIX}.service": json.dumps(compact, separators=(",", ":")),
+        f"{RECORD_PREFIX}.code": code_sha256(),
+        f"{RECORD_PREFIX}.reports": urls["reports"],
+    }
+
+
+def parent_records(settings: Settings) -> dict[str, str]:
+    """ENS text records for the parent name. The services list is the directory."""
+    return {
+        "description": "Services you call by ENS name, one name per service.",
+        "url": settings.public_url,
+        "agent-endpoint[mcp]": f"{settings.public_url}/mcp",
+        f"{RECORD_PREFIX}.services": ",".join(SERVICES),
+    }
+
+
+def ens_records(settings: Settings) -> dict[str, Any]:
+    """Everything the publish script writes to ENS."""
+    return {
+        "chain": settings.ens_chain,
+        "parent": {
+            "name": settings.ens_parent_name,
+            "records": parent_records(settings),
+        },
+        "services": [
+            {"name": ens_name(s, settings), "records": service_records(s, settings)}
+            for s in SERVICES.values()
+        ],
+    }
+
+
+def validate_file_count(service: Service, count: int) -> None:
+    if count < service.min_files or count > service.max_files:
+        expected = (
+            f"exactly {service.min_files}"
+            if service.min_files == service.max_files
+            else f"{service.min_files} to {service.max_files}"
+        )
+        raise ValueError(f"{service.label} needs {expected} mzML file(s), got {count}.")
+
+
+async def run_service(
+    service: Service,
+    paths: list[Path],
+    display_names: list[str],
+    noise_threshold_percent: float,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Run the analysis behind a service and return the full output dict."""
+    validate_file_count(service, len(paths))
+    output = await asyncio.to_thread(
+        analyze_gcms_files, paths, noise_threshold_percent, display_names
+    )
+    if output.get("status") != "success":
+        raise RuntimeError(output.get("error") or "GC-MS analysis failed.")
+
+    results = output["results"]
+    if service.identify:
+        results["library_matches"] = await identify_top_peaks(
+            results.get("top_spectra_data") or [], settings
+        )
+    else:
+        results["library_matches"] = []
+    return output
+
+
+def summarize(output: dict[str, Any], top_n: int = 15) -> dict[str, Any]:
+    """Small, agent-friendly summary of a full result (no chromatogram arrays)."""
+    results = output.get("results", {})
+    matches = {
+        m["peak_number"]: m for m in results.get("library_matches") or []
+    }
+
+    samples = [
+        {
+            "filename": s.get("filename"),
+            "total_scans": s.get("total_scans"),
+            "rt_range_min": s.get("rt_range_min"),
+            "peak_count": len(s.get("quantitative_report") or []),
+            "shift_seconds": s.get("shift_seconds"),
+        }
+        for s in results.get("samples") or []
+    ]
+
+    peaks = sorted(
+        results.get("quantitative_report") or [],
+        key=lambda p: p.get("area_percent") or 0,
+        reverse=True,
+    )[:top_n]
+    top_peaks = []
+    for p in peaks:
+        row = {
+            "peak_number": p.get("peak_number"),
+            "rt_minutes": round(float(p.get("rt_minutes") or 0), 3),
+            "area_percent": round(float(p.get("area_percent") or 0), 2),
+        }
+        match = matches.get(p.get("peak_number"))
+        if match:
+            row["match_name"] = match.get("match_name")
+            row["similarity_score"] = match.get("similarity_score")
+        top_peaks.append(row)
+
+    summary: dict[str, Any] = {"samples": samples, "top_peaks": top_peaks}
+
+    comparison = results.get("comparison")
+    if comparison:
+        tic = comparison.get("tic_metrics") or {}
+        matching = comparison.get("peak_matching") or {}
+        summary["comparison"] = {
+            "verdict": comparison.get("verdict"),
+            "tic_pearson_r": tic.get("pearson_r"),
+            "tic_cosine_similarity": tic.get("cosine_similarity"),
+            "peak_jaccard_overlap": matching.get("jaccard_overlap"),
+            "mean_spectral_cosine": matching.get("mean_spectral_cosine"),
+            "matched_peak_count": matching.get("matched_count"),
+        }
+    if results.get("warnings"):
+        summary["warnings"] = results["warnings"]
+    return summary

@@ -1,0 +1,7 @@
+node_modules/
+.venv/
+.next/
+.env
+.env.local
+__pycache__/
+api/data/

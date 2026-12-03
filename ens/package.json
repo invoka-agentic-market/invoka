@@ -1,0 +1,27 @@
+{
+  "name": "invoka-ens",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Publish services as ENS names, and find/call them (CLI + MCP server for AI agents).",
+  "scripts": {
+    "records": "tsx src/cli.ts records",
+    "setup-resolver": "tsx src/cli.ts setup-resolver",
+    "publish-records": "tsx src/cli.ts publish",
+    "find-services": "tsx src/cli.ts find",
+    "describe": "tsx src/cli.ts describe",
+    "run-service": "tsx src/cli.ts run",
+    "mcp": "tsx src/mcp.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "tsx": "^4.23.15",
+    "viem": "^2.58.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

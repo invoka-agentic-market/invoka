@@ -1,0 +1,106 @@
+"""Run reports: the public track record of each service name.
+
+Every run writes a small report (who ran, which code, hashes of inputs and
+result, a summary) plus the full result. Agents read `GET /services/<label>/reports`
+(the URL is in the ENS record `xyz.invoka.reports`) before choosing a service.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from app.config import Settings
+
+_REPORT_ID = re.compile(r"^[0-9a-f]{16}$")
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def json_sha256(data: Any) -> str:
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def is_report_id(value: str) -> bool:
+    return bool(_REPORT_ID.match(value))
+
+
+def save_report(
+    *,
+    settings: Settings,
+    service_name: str,
+    service_label: str,
+    code_sha256: str,
+    inputs: list[dict[str, Any]],
+    params: dict[str, Any],
+    output: dict[str, Any],
+    summary: dict[str, Any],
+) -> dict[str, Any]:
+    report_id = secrets.token_hex(8)
+    report = {
+        "id": report_id,
+        "service": service_name,
+        "label": service_label,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "code_sha256": code_sha256,
+        "params": params,
+        "inputs": inputs,
+        "result_sha256": json_sha256(output),
+        "result_url": f"{settings.public_url}/reports/{report_id}/result",
+        "summary": summary,
+    }
+    settings.reports_dir.mkdir(parents=True, exist_ok=True)
+    (settings.reports_dir / f"{report_id}.result.json").write_text(
+        json.dumps(output, default=str)
+    )
+    (settings.reports_dir / f"{report_id}.json").write_text(json.dumps(report, indent=2))
+    return report
+
+
+def load_report(settings: Settings, report_id: str) -> dict[str, Any] | None:
+    if not is_report_id(report_id):
+        return None
+    path = settings.reports_dir / f"{report_id}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def load_result_path(settings: Settings, report_id: str) -> Path | None:
+    if not is_report_id(report_id):
+        return None
+    path = settings.reports_dir / f"{report_id}.result.json"
+    return path if path.exists() else None
+
+
+def list_reports(
+    settings: Settings, label: str | None = None, limit: int | None = 50
+) -> list[dict[str, Any]]:
+    if not settings.reports_dir.exists():
+        return []
+    reports = []
+    for path in settings.reports_dir.glob("*.json"):
+        if path.name.endswith(".result.json"):
+            continue
+        report = json.loads(path.read_text())
+        if label is None or report.get("label") == label:
+            reports.append(report)
+    reports.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+    return reports if limit is None else reports[:limit]
+
+
+def stats(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "runs": len(reports),
+        "last_run_at": reports[0]["created_at"] if reports else None,
+    }
