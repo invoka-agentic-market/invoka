@@ -7,6 +7,7 @@ import { useConnection, usePublicClient, useSwitchChain, useWriteContract } from
 import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
+import { PrivateAnalysis } from "@/components/PrivateAnalysis";
 import { WalletBar, type Session } from "@/components/WalletBar";
 import {
   Card,
@@ -44,6 +45,7 @@ interface ServicesResponse {
   chain: string;
   source: "ens" | "api";
   demoOnly: boolean;
+  privateAnalysesAvailable?: boolean;
   chatAvailable?: boolean;
   aiReportsAvailable?: boolean;
   services: ServiceEntry[];
@@ -80,6 +82,7 @@ export default function HomePage() {
   const [directory, setDirectory] = useState<ServicesResponse | null>(null);
   const [loadingServices, setLoadingServices] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
+  const [showSample, setShowSample] = useState(false);
 
   // Order
   const [files, setFiles] = useState<File[]>([]);
@@ -139,6 +142,7 @@ export default function HomePage() {
   const maxFiles = service?.manifest?.input?.max_files ?? 10;
   const fileCountOk = files.length >= minFiles && files.length <= maxFiles;
   const demoOnly = directory?.demoOnly === true;
+  const privateAnalysesAvailable = directory?.privateAnalysesAvailable === true;
   const hostedAiAvailable = Boolean(directory?.chatAvailable || directory?.aiReportsAvailable);
   const isPaid = Boolean(service?.price && service?.payment);
   const signedIn = Boolean(session && address && session.address === address.toLowerCase());
@@ -326,7 +330,7 @@ export default function HomePage() {
                 Explore the lab purchasing demo
               </a>
             )}
-            {directory && !directory.error && (!demoOnly || hostedAiAvailable) && (
+            {directory && !directory.error && (!demoOnly || hostedAiAvailable || privateAnalysesAvailable) && (
               <WalletBar onSession={setSession} refreshKey={walletRefresh} showFunding={!demoOnly} />
             )}
           </div>
@@ -334,6 +338,18 @@ export default function HomePage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        {privateAnalysesAvailable && (
+          <>
+            <PrivateAnalysis key={signedIn ? session?.address : "signed-out"} signedIn={signedIn} />
+            <button
+              type="button" className="text-sm text-blue-300 hover:underline"
+              aria-expanded={showSample} aria-controls="sample-workspace" onClick={() => setShowSample((visible) => !visible)}
+            >
+              {showSample ? "Hide the public sample" : "Try the public sample"}
+            </button>
+          </>
+        )}
+        <div id="sample-workspace" hidden={privateAnalysesAvailable && !showSample} className="space-y-6">
         <Stepper steps={steps} />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -842,6 +858,7 @@ export default function HomePage() {
             )}
           </section>
         )}
+        </div>
       </main>
     </div>
   );

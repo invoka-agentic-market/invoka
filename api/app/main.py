@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hmac
 import logging
+import re
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlparse
@@ -22,6 +23,7 @@ from app.config import get_settings
 from app.demo import demo_reports, read_demo, run_demo
 from app.mcp_server import mcp
 from app.payments import PaymentRequired
+from app.private_analysis import InvalidSample, run_private_sample
 from app.reports import list_reports, load_report, load_result_path, stats
 from app.runner import execute, execute_from_urls, safe_filename, temp_path
 from app.services import Service, available_services, ens_records, manifest, payment_info, validate_file_count
@@ -100,8 +102,8 @@ async def payment_required(_, exc: PaymentRequired) -> JSONResponse:
 
 @app.exception_handler(BlobError)
 async def demo_storage_unavailable(_: Request, exc: BlobError) -> JSONResponse:
-    logger.warning("Demo storage error: %s", type(exc).__name__)
-    return JSONResponse(status_code=503, content={"detail": "Demo report storage is temporarily unavailable."})
+    logger.warning("Report storage error: %s", type(exc).__name__)
+    return JSONResponse(status_code=503, content={"detail": "Report storage is temporarily unavailable."})
 
 
 def _service(label: str) -> Service:
@@ -271,6 +273,25 @@ async def create_ai_report(report_id: str, request: Request) -> dict[str, Any]:
 async def ens_record_set() -> dict[str, Any]:
     """The ENS text records for the parent name and every service subname."""
     return ens_records(get_settings())
+
+
+@app.post("/internal/analyses/{owner}/{job_id}")
+async def analyze_private_upload(owner: str, job_id: str, request: Request) -> dict[str, Any]:
+    """Process one owner-scoped upload using the trusted Next.js service."""
+    settings = get_settings()
+    secret = settings.internal_api_secret
+    supplied = request.headers.get("x-invoka-internal-token", "")
+    if not settings.hosted_demo or not secret or not hmac.compare_digest(secret.encode(), supplied.encode()):
+        raise HTTPException(status_code=403, detail="Use the wallet-signed private upload flow.")
+    if not re.fullmatch(r"0x[0-9a-f]{40}", owner) or not re.fullmatch(r"[0-9]{13}[0-9a-f]{20}", job_id):
+        raise HTTPException(status_code=404, detail="Analysis not found.")
+    try:
+        report = await run_private_sample(settings, owner, job_id)
+    except InvalidSample as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if report is None:
+        raise HTTPException(status_code=404, detail="The uploaded sample is not available yet.")
+    return report
 
 
 # MCP (streamable HTTP) at /mcp. Mounted last so the routes above take priority.

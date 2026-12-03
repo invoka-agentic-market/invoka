@@ -6,6 +6,8 @@ The [Vercel deployment runbook](docs/deployment.md) covers the public synthetic 
 
 The [lab purchasing demo](https://invoka-agentic-market.vercel.app/sponsors) combines ENS discovery, a live Uniswap funding quote and ParticleCS governance evidence. The [sponsor runbook](docs/sponsor-demo.md) describes the flow, evidence and handoffs.
 
+On the [hosted app](https://invoka-agentic-market.vercel.app), connect a wallet to analyze one private mzML or mzML.gz file and reopen the saved report from **My reports**. The free pilot currently accepts files up to 24 MiB and five uploads per wallet per UTC day. Visitors can open **Try the public sample** to see a reproducible result.
+
 *Invoka* comes from the Latin *invoca*, "call upon": you invoke a service by its name.
 
 Every service has its own ENS name, for example `gcms-profile.invoka.eth`.

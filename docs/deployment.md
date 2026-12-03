@@ -20,9 +20,26 @@ For a rollback to the previous sponsor release, use `dpl_CvRXQrySvEQrAyA951kky5i
 ## Demo mode
 
 - The public catalog serves `gcms-profile.labagents.eth`. The body-free HTTP endpoint `POST /services/gcms-profile/run-demo` and MCP tool `run_demo` analyze a bundled synthetic mzML sample. The report includes the input hash, analysis code hash, result hash and two integrated peaks near 1.5 and 3.5 minutes.
-- The hosted API rejects uploads and external file URLs. Wallet sign-in, paid analysis and other GC-MS services remain available in the local development configuration.
+- The public FastAPI upload and external URL routes return 403. The hosted private sample flow uses the wallet-authenticated Next.js routes described below. The local paid workflow continues to use the existing local routes.
 - The first request computes the sample and stores the report and result together in the private `invoka-demo-reports` Blob store. Repeat requests for the same fixture, service, code and parameters reuse the report. The count in the directory measures saved reports. Preview and Production use distinct keys. The API serves the report and result JSON through `/reports/<id>` and `/reports/<id>/result`.
 - The browser shows whether the service records came from ENS or the API's draft. The code comparison checks the advertised analysis hash against the published record.
+
+## Private sample pilot
+
+1. Sign in with a Sepolia wallet using the signed message prompt. The browser requests a token bound to one private Blob path and one file size. It sends the file directly to Blob.
+2. Next.js calls the private FastAPI analysis route over the service binding. FastAPI reads the upload from the linked store, checks the XML and spectral sizes, and uses the existing GC-MS peak profile engine.
+3. FastAPI saves the result, then the report, under the same analysis ID. Failed requests can retry that ID after the upload. Next.js reads both through wallet-scoped routes. **My reports** shows the latest 20 completed reports. Opening a report adds its ID to the page URL for refreshing or reopening with the same wallet.
+
+The free pilot accepts one .mzML or .mzML.gz file up to 24 MiB, 96 MiB when expanded, and 60,000 spectra. The token expires after ten minutes and source files and upload records expire after seven days. Completed reports and result JSON remain private. Store keys include the deployment environment and the authenticated wallet address. Private jobs use their own namespace so the public sample, catalog and MCP retain their existing reports.
+
+| Route | Owner |
+| --- | --- |
+| `GET/POST /api/analyses` | Next.js lists completed reports and issues a scoped upload token |
+| `GET/POST /api/analyses/{id}` | Next.js reads the saved report or requests analysis for a wallet-owned upload |
+| `GET /api/analyses/{id}/result` | Next.js streams the private result or downloads it with `?download=1` |
+| `POST /internal/analyses/{wallet}/{id}` | FastAPI worker requires the shared server credential and resolves fixed paths in the linked Blob store |
+
+Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing `SESSION_SECRET` and `INVOKA_INTERNAL_API_SECRET`. The current setup uses the project-linked private Blob store. Paid checkout, governed settlement and AI provider credentials are separate from this free analysis flow.
 
 ## Environment
 
@@ -49,6 +66,7 @@ For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=laba
 5. Deploy the verified source via `vercel deploy --prod`. Repeat these checks on the production alias in a signed-out browser and record the deployment and commit. For a regression in production, use the prior working deployment in Vercel and rerun the same checks against the alias.
 6. Verify `/sponsors` and `/api/sponsors` on the same deployment. Check the Uniswap quote has a live block and a pool address. Compare ENS and ParticleCS states with the evidence described in [sponsor-demo.md](sponsor-demo.md).
 7. Check the new homepage. With an AI provider configured, sign in with a Sepolia wallet and test chat, the service pick and the AI report for the synthetic sample. Without a provider, verify that the homepage shows the pending status and the raw report still works. Direct AI-report generation through the public Python route must require the server credential.
+8. Run the private pilot in a signed-in browser with two different mzML files. Confirm distinct reports and peaks, reload and reopen a report, download JSON, and check that signed-out or different-wallet requests cannot read it. Use a fresh wallet for each smoke run so quota is isolated from users.
 
 ## ENS handoff
 

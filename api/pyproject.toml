@@ -16,6 +16,7 @@ dependencies = [
     "python-multipart>=0.0.9,<1.0.0",
     "mcp>=2.3.0,<3.0.0",
     "vercel-blob==0.6.2",
+    "defusedxml==0.7.1",
 ]
 
 [project.optional-dependencies]
