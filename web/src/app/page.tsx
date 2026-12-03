@@ -201,6 +201,11 @@ export default function HomePage() {
           <p className="text-sm text-gray-400 mt-1">
             Call any service by its ENS name.
           </p>
+          {demoOnly && (
+            <a className="mt-3 inline-block text-sm text-blue-300 hover:text-blue-200" href="/sponsors">
+              Explore the lab purchasing demo
+            </a>
+          )}
         </div>
         <div className="flex flex-col items-end gap-2">
         {directory?.demoOnly === false && !directory.error && (

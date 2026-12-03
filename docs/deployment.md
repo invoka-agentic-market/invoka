@@ -30,6 +30,8 @@ Both deployments passed the browser and MCP checks below. The production alias p
 | `PUBLIC_URL` | Optional canonical origin override. By default use the Vercel preview URL or production domain |
 | `BLOB_STORE_ID`, `VERCEL_OIDC_TOKEN` | Private Blob connection with Vercel OIDC |
 | `INVOKA_DEMO_ONLY=1` | Enable demo mode in both apps outside Vercel. Vercel also enables it automatically |
+| `BASE_SEPOLIA_RPC_URL` | Optional server RPC for live Uniswap quotes and ParticleCS evidence. Public fallbacks are built in |
+| `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX` | Optional public Base Sepolia addresses and transaction hashes. Add them to the correct Vercel environment after the operator run |
 
 For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=labagents.eth PUBLIC_URL=http://127.0.0.1:8000 .venv/bin/uvicorn app.main:app --port 8000` from `api/`. From `web/`, run `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=labagents.eth API_URL=http://127.0.0.1:8000 PUBLIC_URL=http://127.0.0.1:8000 pnpm dev`. Local demo reports go under `REPORTS_DIR/demo/`.
 
@@ -40,6 +42,7 @@ For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=laba
 3. Check `/healthcheck` and `/api/health`. Open the directory, click **Run demo sample**, confirm the two peaks and open **Full result JSON**. Fetch the report after rerunning and confirm the ID and hash are stable.
 4. Initialize an MCP Streamable HTTP session at `/mcp`, list tools, call `run_demo` and compare its report ID with the browser. Confirm direct POSTs to the upload and URL routes return 403 and the public catalog contains just the profile service.
 5. Deploy the verified source via `vercel deploy --prod`. Repeat these checks on the production alias in a signed-out browser and record the deployment and commit. For a regression in production, use the prior working deployment in Vercel and rerun the same checks against the alias.
+6. Verify `/sponsors` and `/api/sponsors` on the same deployment. Check the Uniswap quote has a live block and a pool address. Compare ENS and ParticleCS states with the evidence described in [sponsor-demo.md](sponsor-demo.md).
 
 ## ENS handoff
 

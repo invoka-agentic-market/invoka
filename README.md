@@ -4,6 +4,8 @@
 
 The [Vercel deployment runbook](docs/deployment.md) covers the public synthetic sample, Preview and Production checks, and the ENS publishing handoff. See [AGENTS.md](AGENTS.md) for repository ownership and verification.
 
+The [lab purchasing demo](https://invoka-agentic-market.vercel.app/sponsors) combines ENS discovery, a live Uniswap funding quote and ParticleCS governance evidence. The [sponsor runbook](docs/sponsor-demo.md) describes the flow, evidence and handoffs.
+
 *Invoka* comes from the Latin *invoca*, "call upon": you invoke a service by its name.
 
 Every service has its own ENS name, for example `gcms-profile.invoka.eth`.
