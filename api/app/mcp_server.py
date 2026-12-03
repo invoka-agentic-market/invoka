@@ -6,19 +6,20 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from app.ai_report import AIReportError, write_ai_report
-from app.config import get_settings
+from app.ai_report import AIReportError, read_ai_report, write_ai_report
+from app.config import Settings, get_settings
+from app.demo import demo_reports, read_demo, run_demo as run_sample
 from app.reports import list_reports, load_report
 from app.runner import execute_from_urls
 from app.payments import PaymentRequired
-from app.services import SERVICES, ens_name, manifest, payment_info
+from app.services import Service, available_services, ens_name, manifest, payment_info
 
 mcp = MCPServer(
     name="invoka",
     instructions=(
         "Invoka services. Each service is also an ENS name "
-        "(e.g. gcms-profile.<parent>.eth). Inputs are public URLs to mzML files. "
-        "Check a service's past reports before trusting it."
+        "(e.g. gcms-profile.<parent>.eth). Use list_services for each service's "
+        "supported inputs and get_reports for previous results."
     ),
 )
 
@@ -27,10 +28,17 @@ mcp = MCPServer(
 def list_services() -> list[dict[str, Any]]:
     """List the analysis services this server runs, with their ENS names and inputs."""
     settings = get_settings()
-    return [manifest(s, settings) for s in SERVICES.values()]
+    return [manifest(s, settings) for s in available_services(settings).values()]
 
 
-@mcp.tool()
+def _service(name: str, settings: Settings) -> Service:
+    label = name.split(".", 1)[0]
+    service = available_services(settings).get(label)
+    if service is None or name not in (label, ens_name(service, settings)):
+        raise ValueError(f"Unknown service '{name}'.")
+    return service
+
+
 async def run_service(
     service: str,
     file_urls: list[str],
@@ -48,10 +56,7 @@ async def run_service(
     where the full result JSON can be downloaded.
     """
     settings = get_settings()
-    label = service.split(".", 1)[0]
-    svc = SERVICES.get(label)
-    if svc is None or service not in (label, ens_name(svc, settings)):
-        raise ValueError(f"Unknown service '{service}'. Known: {', '.join(SERVICES)}")
+    svc = _service(service, settings)
     try:
         report, _ = await execute_from_urls(
             svc, file_urls, noise_threshold_percent, settings, payment_tx, goal=goal
@@ -61,27 +66,45 @@ async def run_service(
     return report
 
 
+async def run_demo(service: str = "gcms-profile") -> dict[str, Any]:
+    """Analyze Invoka's bundled synthetic GC-MS sample and return its persisted report."""
+    settings = get_settings()
+    if not settings.demo_only:
+        raise ValueError("The bundled sample is available in demo mode.")
+    _service(service, settings)
+    return (await run_sample(settings))["report"]
+
+
+mcp.tool()(run_demo if get_settings().demo_only else run_service)
+
+
 @mcp.tool()
 def quote(service: str) -> dict[str, Any]:
     """Price of one run and where to pay it (null payment means free)."""
     settings = get_settings()
-    svc = SERVICES.get(service.split(".", 1)[0])
-    if svc is None:
-        raise ValueError(f"Unknown service '{service}'.")
+    svc = _service(service, settings)
     return {"service": ens_name(svc, settings), "payment": payment_info(svc, settings)}
 
 
 @mcp.tool()
-def get_reports(service: str, limit: int = 10) -> list[dict[str, Any]]:
+async def get_reports(service: str, limit: int = 10) -> list[dict[str, Any]]:
     """Past run reports of a service (label or ENS name), newest first."""
-    label = service.split(".", 1)[0]
-    return list_reports(get_settings(), label=label, limit=max(1, min(limit, 50)))
+    settings = get_settings()
+    label = _service(service, settings).label
+    if settings.demo_only:
+        return (await demo_reports(settings))["reports"]
+    return list_reports(settings, label=label, limit=max(1, min(limit, 50)))
 
 
 @mcp.tool()
 async def ai_report(report_id: str) -> dict[str, Any]:
-    """Plain-language report for a run (written once by the configured AI model)."""
+    """Read a plain-language report. Local mode can also generate one."""
     settings = get_settings()
+    if settings.demo_only:
+        existing = await read_ai_report(settings, report_id)
+        if existing is None:
+            raise ValueError("No AI report for this run yet. Generate it from the signed-in web app.")
+        return existing
     found = load_report(settings, report_id)
     if found is None:
         raise ValueError(f"Report '{report_id}' not found.")
@@ -92,9 +115,14 @@ async def ai_report(report_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def get_report(report_id: str) -> dict[str, Any]:
+async def get_report(report_id: str) -> dict[str, Any]:
     """One report by id."""
-    report = load_report(get_settings(), report_id)
+    settings = get_settings()
+    if settings.demo_only:
+        bundle = await read_demo(settings, report_id)
+        report = bundle["report"] if bundle else None
+    else:
+        report = load_report(settings, report_id)
     if report is None:
         raise ValueError(f"Report '{report_id}' not found.")
     return report

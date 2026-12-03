@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
+from vercel import blob
 
 from app.config import Settings
 from app.reports import is_report_id, json_sha256
@@ -45,6 +46,22 @@ def load_ai_report(settings: Settings, report_id: str) -> dict[str, Any] | None:
         return None
     path = _path(settings, report_id)
     return json.loads(path.read_text()) if path.exists() else None
+
+
+def _blob_path(settings: Settings, report_id: str) -> str:
+    return f"invoka-demo/{settings.demo_storage_prefix}/{report_id}.ai.json"
+
+
+async def read_ai_report(settings: Settings, report_id: str) -> dict[str, Any] | None:
+    if not settings.hosted_demo:
+        return load_ai_report(settings, report_id)
+    if not is_report_id(report_id):
+        return None
+    try:
+        stored = await blob.get_blob(_blob_path(settings, report_id), access="private")
+    except blob.BlobNotFoundError:
+        return None
+    return json.loads(stored.body)
 
 
 # Provider is busy or rate-limited: worth retrying after a short wait.
@@ -102,7 +119,7 @@ def _prompt(report: dict[str, Any]) -> str:
 
 async def write_ai_report(settings: Settings, report: dict[str, Any]) -> dict[str, Any]:
     """Generate (or return the stored) AI report for a data report."""
-    existing = load_ai_report(settings, report["id"])
+    existing = await read_ai_report(settings, report["id"])
     if existing:
         return existing
     if not settings.ai_enabled:
@@ -124,5 +141,16 @@ async def write_ai_report(settings: Settings, report: dict[str, Any]) -> dict[st
         "markdown": markdown,
     }
     ai_report["sha256"] = json_sha256(markdown)
-    _path(settings, report["id"]).write_text(json.dumps(ai_report, indent=2))
+    if settings.hosted_demo:
+        try:
+            await blob.put_blob(
+                _blob_path(settings, report["id"]), json.dumps(ai_report).encode(),
+                access="private", content_type="application/json",
+            )
+        except (blob.BlobPreconditionFailedError, blob.BlobUnknownError):
+            if stored := await read_ai_report(settings, report["id"]):
+                return stored
+            raise
+    else:
+        _path(settings, report["id"]).write_text(json.dumps(ai_report, indent=2))
     return ai_report

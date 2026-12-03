@@ -128,7 +128,7 @@ export async function trackRecord(info: ServiceInfo): Promise<TrackRecord | null
   };
 }
 
-/** Resolve the run URL from ENS and call the service with public file URLs. */
+/** Resolve the run URL from ENS, then use the declared input mode. */
 export async function callService(
   name: string,
   fileUrls: string[],
@@ -138,10 +138,17 @@ export async function callService(
   const info = await describeService(name);
   const runUrl = info.service?.run;
   if (!runUrl) throw new Error(`${name} has no ${SERVICE_KEY} record with a run URL.`);
+  const demo = info.service?.input === "demo";
+  if (demo && (fileUrls.length > 0 || noiseThresholdPercent !== undefined || paymentTx)) {
+    throw new Error(`${name} runs its bundled demo sample without arguments or payment.`);
+  }
+  if (!demo && fileUrls.length === 0) {
+    throw new Error(`${name} needs at least one public mzML file URL.`);
+  }
   const res = await fetch(runUrl, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
+    headers: demo ? undefined : { "content-type": "application/json" },
+    body: demo ? undefined : JSON.stringify({
       file_urls: fileUrls,
       noise_threshold_percent: noiseThresholdPercent ?? null,
       payment_tx: paymentTx ?? null,

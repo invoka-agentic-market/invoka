@@ -43,6 +43,9 @@ interface ServicesResponse {
   parent: string;
   chain: string;
   source: "ens" | "api";
+  demoOnly: boolean;
+  chatAvailable?: boolean;
+  aiReportsAvailable?: boolean;
   services: ServiceEntry[];
   error?: string;
 }
@@ -108,7 +111,7 @@ export default function HomePage() {
   const { writeContractAsync } = useWriteContract();
   const { switchChainAsync } = useSwitchChain();
   const publicClient = usePublicClient({ chainId: sepolia.id });
-  const resultsRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
 
   const loadServices = useCallback(async () => {
     setLoadingServices(true);
@@ -118,7 +121,7 @@ export default function HomePage() {
       setDirectory(data);
       setSelected((prev) => prev ?? data.services?.[0]?.name ?? null);
     } catch (err) {
-      setDirectory({ parent: "", chain: "", source: "api", services: [], error: friendlyError(err) });
+      setDirectory({ parent: "", chain: "", source: "api", demoOnly: false, services: [], error: friendlyError(err) });
     } finally {
       setLoadingServices(false);
     }
@@ -135,6 +138,8 @@ export default function HomePage() {
   const minFiles = service?.manifest?.input?.min_files ?? 1;
   const maxFiles = service?.manifest?.input?.max_files ?? 10;
   const fileCountOk = files.length >= minFiles && files.length <= maxFiles;
+  const demoOnly = directory?.demoOnly === true;
+  const hostedAiAvailable = Boolean(directory?.chatAvailable || directory?.aiReportsAvailable);
   const isPaid = Boolean(service?.price && service?.payment);
   const signedIn = Boolean(session && address && session.address === address.toLowerCase());
   const busy = phase === "paying" || phase === "confirming" || phase === "running";
@@ -220,19 +225,22 @@ export default function HomePage() {
   };
 
   const handleRun = async () => {
-    if (!service || !signedIn || !fileCountOk || busy) return;
+    if (!service?.manifest || busy || (!demoOnly && (!signedIn || !fileCountOk))) return;
     resetRun();
     const started = performance.now();
     try {
-      const tx = isPaid ? await pay(service) : null;
+      const tx = !demoOnly && isPaid ? await pay(service) : null;
       setPaymentTx(tx);
       setPhase("running");
-      const form = new FormData();
-      if (tx) form.append("payment_tx", tx);
-      if (goal.trim()) form.append("goal", goal.trim());
-      for (const file of files) form.append("files", file);
-      const noise = Number.parseFloat(noiseThreshold);
-      form.append("noise_threshold_percent", Number.isFinite(noise) ? String(noise) : "2.5");
+      let form: FormData | undefined;
+      if (!demoOnly) {
+        form = new FormData();
+        if (tx) form.append("payment_tx", tx);
+        if (goal.trim()) form.append("goal", goal.trim());
+        for (const file of files) form.append("files", file);
+        const noise = Number.parseFloat(noiseThreshold);
+        form.append("noise_threshold_percent", Number.isFinite(noise) ? String(noise) : "2.5");
+      }
 
       const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, { method: "POST", body: form });
       const data = await res.json();
@@ -242,9 +250,9 @@ export default function HomePage() {
       setResult(data.result as GcmsApiResponse);
       setElapsedMs(Math.round(performance.now() - started));
       setPhase("done");
-      setTab("ai");
+      setTab(demoOnly ? "data" : "ai");
       void loadServices();
-      void writeAiReport((data.report as Report).id);
+      if (!demoOnly) void writeAiReport((data.report as Report).id);
       setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
     } catch (err) {
       setError(friendlyError(err));
@@ -253,7 +261,11 @@ export default function HomePage() {
   };
 
   // ---------- derived UI state ----------
-  const steps = [
+  const steps = demoOnly ? [
+    { label: "Choose a service", done: Boolean(service?.manifest) },
+    { label: "Run sample", done: phase === "done" },
+    { label: "Review report", done: Boolean(report) },
+  ] : [
     { label: "Sign in", done: signedIn },
     { label: "Choose service & data", done: Boolean(service && fileCountOk) || phase === "done" },
     { label: "Pay & run", done: phase === "done" },
@@ -280,7 +292,9 @@ export default function HomePage() {
       : phase === "confirming"
         ? "Confirming payment…"
         : "Running analysis…"
-    : !signedIn
+    : demoOnly
+      ? "Run demo sample"
+      : !signedIn
       ? "Sign in to continue"
       : !service
         ? "Choose a service"
@@ -306,7 +320,16 @@ export default function HomePage() {
               <div className="text-[11px] text-gray-400 leading-tight">Call any service by its ENS name</div>
             </div>
           </div>
-          <WalletBar onSession={setSession} refreshKey={walletRefresh} />
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {demoOnly && (
+              <a className="text-sm text-blue-300 hover:underline" href="/sponsors">
+                Explore the lab purchasing demo
+              </a>
+            )}
+            {directory && !directory.error && (!demoOnly || hostedAiAvailable) && (
+              <WalletBar onSession={setSession} refreshKey={walletRefresh} showFunding={!demoOnly} />
+            )}
+          </div>
         </div>
       </header>
 
@@ -316,13 +339,19 @@ export default function HomePage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* Left: services + data */}
           <div className="lg:col-span-2 space-y-6">
-            <AgentChat
+            {directory && !directory.error && ((!demoOnly || directory.chatAvailable) ? <AgentChat
               signedIn={signedIn}
+              demoOnly={demoOnly}
               files={files}
               selected={selected}
               reportId={report?.id ?? null}
               onAction={applyAgentAction}
-            />
+            /> : (
+              <Card className="p-5 space-y-1">
+                <h2 className="text-base font-semibold text-white">Ask the agent</h2>
+                <p className="text-sm text-gray-400">Hosted chat is waiting for an AI provider configuration.</p>
+              </Card>
+            ))}
 
             <Card className="p-5 space-y-4">
               <div className="flex items-center justify-between gap-3">
@@ -336,7 +365,7 @@ export default function HomePage() {
                       {directory.source === "ens" ? (
                         <Pill tone="good">read from ENS</Pill>
                       ) : (
-                        <Pill tone="warn">not published on ENS yet</Pill>
+                        <Pill tone="warn">draft ENS records</Pill>
                       )}
                     </p>
                   )}
@@ -446,7 +475,14 @@ export default function HomePage() {
               )}
             </Card>
 
-            <Card className="p-5 space-y-4">
+            {directory && !directory.error && (demoOnly ? (
+              <Card className="p-5 space-y-2">
+                <h2 className="text-base font-semibold text-white">Bundled synthetic GC-MS sample</h2>
+                <p className="text-sm text-gray-400">
+                  Run the sample to view the chromatogram, integrated peaks and report hashes.
+                </p>
+              </Card>
+            ) : <Card className="p-5 space-y-4">
               <div>
                 <h2 className="text-base font-semibold text-white">Your data and question</h2>
                 <p className="text-xs text-gray-400 mt-0.5">
@@ -551,7 +587,7 @@ export default function HomePage() {
                   <p className="text-gray-500 mt-1">Peaks below this share of the largest signal are ignored.</p>
                 </div>
               </details>
-            </Card>
+            </Card>)}
           </div>
 
           {/* Right: order summary */}
@@ -566,13 +602,13 @@ export default function HomePage() {
                 <div className="flex justify-between gap-3">
                   <dt className="text-gray-400">Files</dt>
                   <dd className={fileCountOk ? "text-gray-100" : "text-amber-300"}>
-                    {files.length} / {fileRule(minFiles, maxFiles)}
+                    {demoOnly ? "Bundled sample" : `${files.length} / ${fileRule(minFiles, maxFiles)}`}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-3">
+                {!demoOnly && <div className="flex justify-between gap-3">
                   <dt className="text-gray-400">Pay to</dt>
                   <dd className="text-right font-mono text-[11px] text-blue-300 break-all">{service?.name ?? "—"}</dd>
-                </div>
+                </div>}
                 <div className="flex justify-between gap-3 border-t border-gray-800 pt-2">
                   <dt className="text-gray-300 font-medium">Total</dt>
                   <dd className="text-white font-semibold">{service ? service.price ?? "Free" : "—"}</dd>
@@ -582,13 +618,13 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleRun}
-                disabled={busy || !signedIn || !service || !fileCountOk || service.payeeMismatch}
+                disabled={busy || !service?.manifest || (!demoOnly && (!signedIn || !fileCountOk || service.payeeMismatch))}
                 className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2"
               >
                 {busy && <Spinner />} {buttonLabel}
               </button>
 
-              {!signedIn && (
+              {directory && !demoOnly && !signedIn && (
                 <p className="text-xs text-gray-400">
                   Use <span className="text-gray-200">Connect wallet</span> and <span className="text-gray-200">Sign in</span>{" "}
                   at the top right. Signing in is free.
@@ -601,7 +637,7 @@ export default function HomePage() {
                 </p>
               )}
 
-              {phase !== "idle" && (
+              {!demoOnly && phase !== "idle" && (
                 <div className="border-t border-gray-800 pt-4">
                   <Timeline
                     items={[
@@ -661,7 +697,13 @@ export default function HomePage() {
 
         {/* Results */}
         {report && (
-          <div ref={resultsRef} className="space-y-4 scroll-mt-20">
+          <section ref={resultsRef} className="space-y-4 scroll-mt-20" aria-label="Analysis results">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-white">Report {report.id}</h2>
+              <a href={report.result_url} target="_blank" rel="noreferrer" className="text-sm text-blue-300 hover:underline">
+                Full result JSON
+              </a>
+            </div>
             <div className="flex items-center gap-1 border-b border-gray-800">
               {(
                 [
@@ -686,6 +728,16 @@ export default function HomePage() {
 
             {tab === "ai" && (
               <Card className="p-6">
+                {aiPhase === "idle" && (
+                  directory?.aiReportsAvailable ? (
+                    <div className="space-y-3">
+                      <p className="text-sm text-gray-400">Sign in with your wallet to write a summary of this sample.</p>
+                      <button type="button" disabled={!signedIn} onClick={() => writeAiReport(report.id)} className="rounded-lg bg-blue-600 px-3 py-2 text-sm disabled:opacity-50">
+                        Write AI report
+                      </button>
+                    </div>
+                  ) : <p className="text-sm text-gray-400">AI reports are waiting for a provider configuration.</p>
+                )}
                 {aiPhase === "writing" && (
                   <div className="space-y-3">
                     <p className="text-sm text-gray-300 flex items-center gap-2">
@@ -754,7 +806,7 @@ export default function HomePage() {
                     </div>
                   )}
                   <div>
-                    <dt className="text-xs text-gray-500">Code hash (matches ENS record)</dt>
+                    <dt className="text-xs text-gray-500">Analysis code hash</dt>
                     <dd className="font-mono text-gray-200">{short(report.code_sha256)}</dd>
                   </div>
                   <div>
@@ -788,7 +840,7 @@ export default function HomePage() {
                 </a>
               </Card>
             )}
-          </div>
+          </section>
         )}
       </main>
     </div>

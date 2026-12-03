@@ -10,7 +10,7 @@ const usage = `Usage:
   publish [--dry-run]         write changed records to ENS
   find [words...]             list services under the parent name (optional text filter)
   describe <ens-name>         records + track record of one service
-  run <ens-name> <url...>     call a service with public mzML URLs (PAYMENT_TX=0x... for paid ones)`;
+  run <ens-name> [url...]    run a demo sample or pass public mzML URLs (PAYMENT_TX=0x... for paid ones)`;
 
 async function main() {
   switch (command) {
@@ -32,7 +32,7 @@ async function main() {
       return print({ ...info, track_record: await trackRecord(info) });
     }
     case "run": {
-      if (args.length < 2) throw new Error("run needs an ENS name and at least one file URL");
+      if (!args[0]) throw new Error("run needs an ENS name");
       const tx = process.env.PAYMENT_TX;
       return print(await callService(args[0], args.slice(1), undefined, tx));
     }

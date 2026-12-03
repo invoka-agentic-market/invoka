@@ -6,7 +6,7 @@
  * Uses any OpenAI-compatible chat API with tool calling (AI_API_URL, AI_API_KEY,
  * AI_MODEL), the same settings as the API's AI reports.
  */
-import { apiUrl, listServices, parentName, type ServiceEntry } from "@/lib/ens";
+import { apiUrl, demoOnly, listServices, parentName, type ServiceEntry } from "@/lib/ens";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -59,7 +59,7 @@ const MAX_TURNS = 6;
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 const RETRY_DELAYS = [2000, 5000, 10000];
 
-const SYSTEM_PROMPT = `You are the Invoka agent. Invoka is a market of paid analysis services. Each service has an ENS name under ${parentName}, and its ENS records say what it does, what it needs and what it costs.
+const SYSTEM_PROMPT = `You are the Invoka agent. Each service has an ENS name under ${parentName}. The service directory distinguishes published ENS records from draft records.
 
 Your job:
 1. Understand what the user wants to learn from their data.
@@ -69,7 +69,9 @@ Your job:
    - Wants compound names / identification: the identify service.
    - Two or more samples to compare: the compare service.
    Use each service's description and agent-context to confirm.
-4. Then tell the user, briefly: which service you chose and why, how many files to add (look at the file count rule) and the price. They will pay from their wallet with the button on the right; you cannot pay for them.
+4. Explain the choice, required input and price. ${demoOnly
+  ? "This deployment runs a free bundled synthetic sample. Invite the user to run the sample. Do not ask for a file or payment."
+  : "The user approves any payment with their wallet. You cannot pay for them."}
 5. If the request is unclear, ask one short question instead of choosing.
 6. If a run has finished (a report id is in the context), use read_results to answer questions about it. Use only that data. Library matches are likely identities, not confirmations; area % is relative abundance, not concentration.
 
@@ -166,7 +168,8 @@ function catalog(services: ServiceEntry[]) {
     description: s.records.description,
     agent_context: s.records["agent-context"],
     price: s.price ?? "free",
-    files: `${fileRule(s)} .mzML file(s)`,
+    inputs: s.manifest?.input?.mode === "demo" ? "Bundled synthetic sample" : `${fileRule(s)} .mzML file(s)`,
+    published_on_ens: s.onEns,
     pays_to: s.address,
     past_runs: s.trackRecord?.runs ?? 0,
     code_verified: s.codeMatchesEns,
@@ -239,7 +242,8 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext): Promi
         case "find_services": {
           const list = await loadServices();
           result = { parent: parentName, services: catalog(list) };
-          steps.push({ tool: "find_services", summary: `Read ${list.length} services from ENS under ${parentName}` });
+          const source = list.some((item) => item.onEns) ? "ENS" : "the draft directory";
+          steps.push({ tool: "find_services", summary: `Read ${list.length} services from ${source} under ${parentName}` });
           break;
         }
         case "choose_service": {
@@ -263,7 +267,7 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext): Promi
             ok: true,
             service: svc.name,
             price: svc.price ?? "free",
-            files_needed: fileRule(svc),
+            files_needed: svc.manifest?.input?.mode === "demo" ? 0 : fileRule(svc),
             files_added: ctx.files.length,
           };
           break;

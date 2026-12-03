@@ -40,12 +40,14 @@ const STEP_ICON: Record<string, string> = {
 /** Chat with the agent. It reads ENS, picks a service and fills in the order. */
 export function AgentChat({
   signedIn,
+  demoOnly = false,
   files,
   selected,
   reportId,
   onAction,
 }: {
   signedIn: boolean;
+  demoOnly?: boolean;
   files: File[];
   selected: string | null;
   reportId: string | null;
@@ -114,8 +116,9 @@ export function AgentChat({
             Ask the agent <Pill tone="accent">picks the service for you</Pill>
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            Say what you want to learn. The agent reads the services from ENS, chooses one and prepares the order.
-            You approve the payment.
+            {demoOnly
+              ? "Ask how to profile the bundled sample or interpret the results."
+              : "Say what you want to learn. The agent reads the services from ENS and prepares the order for your approval."}
           </p>
         </div>
         {messages.length > 0 && (
@@ -166,7 +169,9 @@ export function AgentChat({
                         Selected <span className="font-mono">{m.action.service}</span>
                       </div>
                       <div className="text-gray-300 mt-0.5">{m.action.reason}</div>
-                      <div className="text-gray-500 mt-1">Add your files below, then pay on the right.</div>
+                      <div className="text-gray-400 mt-1">
+                        {demoOnly ? "Run the bundled sample from the summary." : "Add your files below, then run from the summary."}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -183,7 +188,7 @@ export function AgentChat({
 
       {messages.length === 0 && signedIn && (
         <div className="flex flex-wrap gap-2">
-          {EXAMPLES.map((ex) => (
+          {(demoOnly ? ["What can the synthetic sample tell me?"] : EXAMPLES).map((ex) => (
             <button
               key={ex}
               type="button"
@@ -212,7 +217,7 @@ export function AgentChat({
               ? "Sign in with your wallet to talk to the agent"
               : reportId
                 ? "Ask about your results…"
-                : "e.g. I have a lavender oil run, what's in it?"
+                : demoOnly ? "Ask about the synthetic sample…" : "e.g. I have a lavender oil run, what's in it?"
           }
           className="flex-1 px-3 py-2.5 text-sm bg-gray-950/60 border border-gray-700 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
         />

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { apiUrl } from "@/lib/ens";
+import { apiUrl, demoOnly } from "@/lib/ens";
 import { getSessionAddress } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -15,12 +15,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Invalid report id." }, { status: 400 });
   }
   try {
-    const upstream = await fetch(`${apiUrl}/reports/${id}/ai-report`, { method: "POST" });
+    const token = process.env.INVOKA_INTERNAL_API_SECRET;
+    if (demoOnly && !token) {
+      return NextResponse.json({ error: "Hosted AI reports are not configured." }, { status: 503 });
+    }
+    const upstream = await fetch(`${apiUrl}/reports/${id}/ai-report`, {
+      method: "POST",
+      headers: token ? { "x-invoka-internal-token": token } : undefined,
+      redirect: "error",
+    });
     const body = await upstream.json().catch(() => ({ error: upstream.statusText }));
     return NextResponse.json(body, { status: upstream.status });
   } catch (err) {
     return NextResponse.json(
-      { error: `Could not reach the API: ${err instanceof Error ? err.message : err}` },
+      { error: demoOnly ? "Could not reach the report service." : `Could not reach the API: ${err instanceof Error ? err.message : err}` },
       { status: 502 },
     );
   }

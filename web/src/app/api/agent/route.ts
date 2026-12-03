@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AgentError, runAgent, type AgentContext, type ChatMessage } from "@/lib/agent";
+import { AgentError, agentEnabled, runAgent, type AgentContext, type ChatMessage } from "@/lib/agent";
+import { demoOnly } from "@/lib/ens";
 import { getSessionAddress } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -7,6 +8,9 @@ export const dynamic = "force-dynamic";
 
 /** Chat with the Invoka agent. Signed-in users only (each message costs an AI call). */
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (demoOnly && (!agentEnabled || !process.env.SESSION_SECRET)) {
+    return NextResponse.json({ error: "Hosted chat is waiting for an AI provider configuration." }, { status: 503 });
+  }
   const address = getSessionAddress(request);
   if (!address) {
     return NextResponse.json({ error: "Sign in with your wallet to talk to the agent." }, { status: 401 });

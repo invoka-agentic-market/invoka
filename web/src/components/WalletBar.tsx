@@ -32,9 +32,11 @@ const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export function WalletBar({
   onSession,
   refreshKey,
+  showFunding = true,
 }: {
   onSession: (s: Session | null) => void;
   refreshKey: number;
+  showFunding?: boolean;
 }) {
   const { address, isConnected, chainId } = useConnection();
   const { connectAsync, connectors } = useConnect();
@@ -53,7 +55,7 @@ export function WalletBar({
     functionName: "balanceOf",
     args: address ? [address] : undefined,
     chainId: sepolia.id,
-    query: { enabled: Boolean(address) },
+    query: { enabled: showFunding && Boolean(address) },
   });
 
   const loadSession = useCallback(async () => {
@@ -69,8 +71,8 @@ export function WalletBar({
   }, [loadSession]);
 
   useEffect(() => {
-    void refetch();
-  }, [refreshKey, refetch]);
+    if (showFunding && address) void refetch();
+  }, [address, showFunding, refreshKey, refetch]);
 
   const signedInHere = Boolean(session && address && session.address === address.toLowerCase());
 
@@ -157,12 +159,16 @@ export function WalletBar({
             <span className="px-2 py-1 rounded-lg bg-gray-900 border border-gray-800 text-gray-200">
               {session?.ensName ?? shortAddr(address!)}
             </span>
-            <span className="text-gray-400">
-              {balance !== undefined ? `${formatUnits(balance, DECIMALS)} USDC` : "… USDC"}
-            </span>
-            <button type="button" onClick={mint} disabled={!!busy} className="text-blue-400 hover:text-blue-300 disabled:opacity-60">
-              {busy === "Minting…" ? busy : "Get 100 test USDC"}
-            </button>
+            {showFunding && (
+              <>
+                <span className="text-gray-400">
+                  {balance !== undefined ? `${formatUnits(balance, DECIMALS)} USDC` : "… USDC"}
+                </span>
+                <button type="button" onClick={mint} disabled={!!busy} className="text-blue-400 hover:text-blue-300 disabled:opacity-60">
+                  {busy === "Minting…" ? busy : "Get 100 test USDC"}
+                </button>
+              </>
+            )}
             <button type="button" onClick={signOut} disabled={!!busy} className="text-gray-500 hover:text-red-400">
               Sign out
             </button>

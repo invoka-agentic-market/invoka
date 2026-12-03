@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -22,6 +23,7 @@ os.environ["AI_MODEL"] = ""
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app.reports import json_sha256  # noqa: E402
 from app.services import RECORD_PREFIX, SERVICES  # noqa: E402
 from tests.test_gcms import _write_synthetic_mzml  # noqa: E402
 
@@ -95,6 +97,23 @@ class ServiceApiTests(unittest.TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertEqual(self.client.get("/services/nope").status_code, 404)
         self.assertEqual(self.client.get("/reports/../etc").status_code, 404)
+
+    def test_demo_only_runs_bundled_fixture_and_reuses_report(self) -> None:
+        with patch.dict(os.environ, {"INVOKA_DEMO_ONLY": "1"}):
+            base = "/services/gcms-profile"
+            self.assertEqual([s["label"] for s in self.client.get("/services").json()], ["gcms-profile"])
+            self.assertEqual(self.client.get(base).json()["input"]["mode"], "demo")
+            self.assertEqual(self.client.post(f"{base}/run").status_code, 403)
+            self.assertEqual(self.client.post(f"{base}/run-from-urls").status_code, 403)
+            self.assertEqual(self.client.get("/services/gcms-identify").status_code, 404)
+            response = self.client.post(f"{base}/run-demo")
+            self.assertEqual(response.status_code, 200, response.text)
+            report, result = (response.json()[key] for key in ("report", "result"))
+            self.assertEqual(len(report["summary"]["top_peaks"]), 2)
+            self.assertEqual(report["result_sha256"], json_sha256(result))
+            self.assertEqual(self.client.get(f"/reports/{report['id']}/result").json(), result)
+            self.assertEqual(self.client.post(f"{base}/run-demo").json()["report"], report)
+            self.assertEqual(self.client.get(f"{base}/reports").json()["reports"], [report])
 
     def test_mcp_lists_tools(self) -> None:
         init = {
