@@ -2,6 +2,8 @@
 
 Target **ENS, ParticleCS and Uniswap** for the three partner slots. Apply for finalist judging separately in the dashboard if the entry qualifies. ETHGlobal lists the deadline as December 6, 2026 at 11:00 a.m. Mexico City time and requires a 2–4 minute video. Record any pre-kickoff work in the submission and use the track rules that match the team's entry. [Submission guide](https://ethglobal.com/events/agenticmarkets/info/details) · [Sponsor rules](https://ethglobal.com/events/agenticmarkets/prizes)
 
+On December 3, the protected preview and signed-out production checks returned a live within-budget Uniswap quote and the verified official Bloxchain factory. Production returned `await-ens` for the unpublished service update and `setup-required` for the missing governed account and receipts. Those are the two wallet-owner handoffs.
+
 ## What the judge sees
 
 A lab purchasing agent receives a request to profile a synthetic GC-MS sample with a funding cap. It discovers the provider from ENS, checks the provider's published analysis hash and prices the $0.50 test-USDC job on Uniswap. A Base Sepolia governed account records a permitted payout request and refuses the same operation from a wallet without permission. The public sample UI independently runs the analysis and returns its report.

@@ -7,12 +7,13 @@ The project `invoka-agentic-market` under `martelaxes-projects` deploys `web/` (
 | Item | Verified on December 3, 2026 |
 | --- | --- |
 | Production | [invoka-agentic-market.vercel.app](https://invoka-agentic-market.vercel.app) |
-| Protected Preview | [Preview deployment](https://invoka-agentic-market-ny7oqolsf-martelaxes-projects.vercel.app) |
-| Deployed source | `38fda66` on `deploy/vercel-demo` |
-| Production deployment ID | `dpl_HGfgYxhnQbCRdHBiG8qfNzvstLsn` |
+| Protected Preview | [Preview deployment](https://invoka-agentic-market-njewl3tc3-martelaxes-projects.vercel.app) |
+| Deployed source | `9101b54` on `deploy/vercel-demo` |
+| Production deployment ID | `dpl_CvRXQrySvEQrAyA951kky5iDkVF6` |
 | Synthetic result | [Report c6dacf8437993f9e](https://invoka-agentic-market.vercel.app/reports/c6dacf8437993f9e) |
+| Sponsor evidence | [Lab purchasing demo](https://invoka-agentic-market.vercel.app/sponsors) · [Evidence JSON](https://invoka-agentic-market.vercel.app/api/sponsors) |
 
-Both deployments passed the browser and MCP checks below. The production alias passed in a signed-out browser. Deployments currently use manual source uploads or the linked CLI. The Vercel project has no Git integration.
+Both deployments passed the sponsor browser checks. The production alias passed in a signed-out browser. For a rollback to the previous free demo release, use `dpl_HGfgYxhnQbCRdHBiG8qfNzvstLsn` (source `38fda66`). Deployments currently use manual source uploads or the linked CLI. The Vercel project has no Git integration.
 
 ## Demo mode
 
