@@ -7,15 +7,15 @@ The project `invoka-agentic-market` under `martelaxes-projects` deploys `web/` (
 | Item | Verified on December 3, 2026 |
 | --- | --- |
 | Production | [invoka-agentic-market.vercel.app](https://invoka-agentic-market.vercel.app) |
-| Protected Preview | [Preview deployment](https://invoka-agentic-market-b4lxvj748-martelaxes-projects.vercel.app) |
-| Deployed source | `c58dc96` on `master` |
-| Production deployment ID | `dpl_HjkM7iadcXyLWz1ooDrEGakS5bgN` |
+| Protected Preview | [Preview deployment](https://invoka-agentic-market-7z1cjlojj-martelaxes-projects.vercel.app) |
+| Deployed source | `2947b96` on `master` |
+| Production deployment ID | `dpl_HL1cwJ7eKBbxYjuF7yhDnJPsbGRT` |
 | Synthetic result | [Report c6dacf8437993f9e](https://invoka-agentic-market.vercel.app/reports/c6dacf8437993f9e) |
 | Sponsor evidence | [Lab purchasing demo](https://invoka-agentic-market.vercel.app/sponsors) · [Evidence JSON](https://invoka-agentic-market.vercel.app/api/sponsors) |
 
-Preview and signed-out Production passed the redesigned homepage, synthetic report, MCP and sponsor checks. Hosted chat and AI reports are deployed and show setup status while `AI_API_KEY` and `AI_MODEL` are missing. Wallet sessions and the internal AI report proxy each have separate secrets for Preview and Production. Local wallet sign-in, chat selection and AI report generation were verified against a provider fixture.
+Preview and Production passed browser wallet sign-in, two direct-to-Blob uploads, two distinct peak profiles, private download, reopening after refresh, and cross-wallet access denial. The larger input was 5,206,622 bytes. The public sample and Uniswap quote also passed. Hosted chat and AI reports show setup status while `AI_API_KEY` and `AI_MODEL` are missing. Wallet sessions and the internal API proxy have separate secrets for Preview and Production.
 
-For a rollback to the previous sponsor release, use `dpl_CvRXQrySvEQrAyA951kky5iDkVF6` (source `9101b54`). Deployments currently use manual source uploads or the linked CLI. The Vercel project has no Git integration.
+For a rollback to the preceding release, use `dpl_HjkM7iadcXyLWz1ooDrEGakS5bgN` (source `c58dc96`). Deployments currently use manual source uploads or the linked CLI. The Vercel project has no Git integration.
 
 ## Demo mode
 
