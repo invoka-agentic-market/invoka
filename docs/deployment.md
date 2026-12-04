@@ -57,7 +57,8 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 | `RPC_URL` | Shared Ethereum Sepolia endpoint for ENS reads and wallet verification. Base Sepolia continues to use its own setting |
 | `SESSION_SECRET`, `INVOKA_INTERNAL_API_SECRET` | Server-side secrets. The first signs wallet sessions. The second authenticates AI-report requests from Next.js to FastAPI |
 | `BASE_SEPOLIA_RPC_URL` | Optional server RPC for live Uniswap quotes and ParticleCS evidence. Public fallbacks are built in |
-| `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX`, `BLOXCHAIN_SELF_APPROVAL_TX` | Optional public Base Sepolia addresses and transaction hashes from `web/deployments/bloxchain-base-sepolia.json`. The last one is optional and adds the agent's rejected self-approval to the card |
+| `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX`, `BLOXCHAIN_SELF_APPROVAL_TX`, `BLOXCHAIN_APPROVAL_TX` | Optional public Base Sepolia addresses and transaction hashes from `web/deployments/bloxchain-base-sepolia.json`. The last two are optional and add the agent's rejected self-approval and the owner's approval and payout to the card |
+| `AGENT_TOPUP`, `AGENT_TOPUP_BELOW_ETH` | Optional. `bloxchain` lets the buyer agent file a top-up request on `BLOXCHAIN_DEMO_ACCOUNT` when it holds less than the threshold (default 0.0006 ETH) after a paid run. Off by default; never fails a run |
 | `AGENT_FUNDING` | `auto` (default) swaps on Uniswap only when the buyer agent is short of USDC, `swap` buys the full price before every payment, `off` never swaps. Use `swap` only when the agent holds Base Sepolia ETH |
 | `UNISWAP_SWAP_TX` | Optional public Base Sepolia hash of a real agent swap, shown on `/sponsors` |
 | `AGENT_ENS_UPDATES=1` | Lets the buyer agent write `xyz.invoka.last-purchase` on its own ENS name after a settled payment. It needs Sepolia ETH for gas |

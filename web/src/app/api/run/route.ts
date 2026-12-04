@@ -3,6 +3,7 @@ import { formatEther, formatUnits } from "viem";
 import { demoOnly, LAST_PURCHASE_KEY, listServices, recordPurchaseOnEns, serviceEndpoint } from "@/lib/ens";
 import { getSessionAddress } from "@/lib/session";
 import { fundPayment, type Funding } from "@/lib/swap";
+import { requestTopUpIfLow, topUpStep } from "@/lib/particle-topup";
 import {
   agent,
   choosePayment,
@@ -168,10 +169,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         });
       }
     }
-    return NextResponse.json({ ...payload, settlement, funding, agent: { name: agent.name, address: agent.address }, steps });
+    // Bloxchain: when the agent is low on ETH it asks the lab's governed account for a top-up, which the
+    // lab manager must approve. Off unless AGENT_TOPUP=bloxchain; never fails the run.
+    const topUp = await requestTopUpIfLow();
+    if (topUp) steps.push(topUpStep(topUp, agent.name));
+    return NextResponse.json({ ...payload, settlement, funding, topUp, agent: { name: agent.name, address: agent.address }, steps });
   } catch (err) {
+    const topUp = await requestTopUpIfLow();
+    if (topUp) steps.push(topUpStep(topUp, agent.name));
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : String(err), funding, steps },
+      { error: err instanceof Error ? err.message : String(err), funding, topUp, steps },
       { status: 502 },
     );
   }
