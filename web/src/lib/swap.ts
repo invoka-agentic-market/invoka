@@ -19,6 +19,7 @@
 import { createPublicClient, createWalletClient, fallback, formatEther, formatUnits, http, parseEventLogs, type Address, type Hex } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
+import { withAgentLock } from "@/lib/agent-lock";
 import {
   amountToBuy,
   bestExactOutputQuote,
@@ -87,23 +88,17 @@ const client = createPublicClient({ chain: baseSepolia, transport });
 const reason = (err: unknown) =>
   ((err as { shortMessage?: string })?.shortMessage ?? (err instanceof Error ? err.message : String(err))).slice(0, 240);
 
-// One swap at a time per server instance, so two runs never race for the agent's nonce.
-let queue: Promise<unknown> = Promise.resolve();
-function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
-  const next = queue.then(task, task);
-  queue = next.catch(() => undefined);
-  return next;
-}
-
 /**
  * Make sure the agent holds `option.amount` of `option.asset` before it signs the
  * payment. Returns the swap, or null when no swap was needed (or funding is off).
  * `note` receives the reason when the agent decided not to swap, for the run's steps.
+ * `payer` is the paying agent's account (a user's own agent); the house agent by default.
  */
 export async function fundPayment(
   option: { network: string; asset: string; amount: string },
   token: { symbol?: string; decimals?: number } = {},
   note: (text: string) => void = () => {},
+  payer?: PrivateKeyAccount | null,
 ): Promise<Funding | null> {
   const mode = fundingMode(process.env.AGENT_FUNDING);
   if (mode === "off") {
@@ -114,12 +109,13 @@ export async function fundPayment(
     if (mode === "swap") throw new FundingError(`Uniswap funding runs on Base Sepolia only; this service is paid on ${option.network}.`);
     return null;
   }
-  const agent = agentAccount();
+  const agent = payer ?? agentAccount();
   if (!agent) throw new FundingError("The buyer agent has no key, so it cannot buy tokens on Uniswap.");
   if (!/^0x[0-9a-fA-F]{40}$/.test(option.asset) || !/^[0-9]{1,30}$/.test(option.amount)) {
     throw new FundingError("The payment request has an invalid token or amount.");
   }
-  return oneAtATime(() => swapIfShort(agent, mode, option.asset as Address, BigInt(option.amount), token, note));
+  // One swap at a time per agent wallet, so two runs never race for its nonce.
+  return withAgentLock(agent.address, () => swapIfShort(agent, mode, option.asset as Address, BigInt(option.amount), token, note));
 }
 
 async function swapIfShort(

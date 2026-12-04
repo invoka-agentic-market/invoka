@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { formatEther, formatUnits } from "viem";
 import { demoOnly, LAST_PURCHASE_KEY, listServices, recordPurchaseOnEns, serviceEndpoint } from "@/lib/ens";
+import { getAgentFor, type BuyerAgent } from "@/lib/buyer";
 import { getSessionAddress } from "@/lib/session";
 import { fundPayment, type Funding } from "@/lib/swap";
 import { requestTopUpIfLow, topUpStep } from "@/lib/particle-topup";
 import {
-  agent,
   choosePayment,
   decode,
   explorerTx,
@@ -69,6 +69,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   }
 
+  // Who pays: the user's own agent (USER_AGENTS=1, once created), else the house agent.
+  let buyer: BuyerAgent;
+  try {
+    buyer = await getAgentFor(user);
+  } catch (err) {
+    console.warn("Could not load the user's agent:", err instanceof Error ? err.message.split("\n")[0] : err);
+    return NextResponse.json({ error: "Could not load your agent right now. Nothing was paid. Try again.", steps }, { status: 503 });
+  }
+
   // Hosted: the browser already put the files in private Blob storage, so the service
   // reads them from there (JSON body). Locally the files are sent along (multipart).
   let send: (headers: Record<string, string>, probe: boolean) => Promise<Response>;
@@ -110,14 +119,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!required) throw new Error("The service answered 402 without a valid PAYMENT-REQUIRED header.");
       steps.push({ title: "Service asked to be paid (HTTP 402)", detail: required.resource?.description ?? service.name });
       // 3. + 4. Check against ENS, then sign.
-      const option = choosePayment(required, service);
+      const option = choosePayment(required, service, buyer);
       steps.push({
         title: "Checked against ENS",
-        detail: `pay ${service.price} to ${service.name} (${option.payTo.slice(0, 8)}…) on ${option.network}; within the ${agent.maxPerRun} USDC cap`,
+        detail: `pay ${service.price} to ${service.name} (${option.payTo.slice(0, 8)}…) on ${option.network}; within the ${buyer.maxPerRun} USDC cap`,
       });
       // Uniswap: hold the token before paying with it (exact output, ETH in).
       const token = { symbol: service.payment?.symbol ?? "USDC", decimals: service.payment?.decimals ?? 6 };
-      funding = await fundPayment(option, token, (text) => steps.push({ title: "No Uniswap swap", detail: text }));
+      funding = await fundPayment(option, token, (text) => steps.push({ title: "No Uniswap swap", detail: text }), buyer.account);
       if (funding) {
         const api = funding.apiQuote
           ? `; Trading API quoted ${formatEther(BigInt(funding.apiQuote.amountIn))} ETH`
@@ -128,8 +137,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           link: funding.link,
         });
       }
-      paymentHeader = await signPayment(required, option);
-      steps.push({ title: `${agent.name} signed the payment`, detail: "EIP-3009 authorization; no gas, no wallet pop-up" });
+      paymentHeader = await signPayment(required, option, buyer.account);
+      steps.push({ title: `${buyer.name} signed the payment`, detail: "EIP-3009 authorization; no gas, no wallet pop-up" });
     } else if (probe.status >= 500) {
       throw new Error(`The service is unavailable (HTTP ${probe.status}).`);
     }
@@ -163,23 +172,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         amount: service.price ?? "",
         tx: settlement.transaction as `0x${string}`,
         network: settlement.network,
-      });
+      }, buyer.kind === "user" ? buyer : undefined);
       if (ensTx) {
         steps.push({
-          title: `${agent.name} recorded the purchase on its ENS name`,
-          detail: `${LAST_PURCHASE_KEY}, written with its own key (delegated by the ENS owner)`,
+          title: `${buyer.name} recorded the purchase on its ENS name`,
+          detail: buyer.kind === "user"
+            ? `${LAST_PURCHASE_KEY}, written with its own key (the only record its key may set)`
+            : `${LAST_PURCHASE_KEY}, written with its own key (delegated by the ENS owner)`,
           link: `https://sepolia.etherscan.io/tx/${ensTx}`,
         });
       }
     }
     // Bloxchain: when the agent is low on ETH it asks the lab's governed account for a top-up, which the
     // lab manager must approve. Off unless AGENT_TOPUP=bloxchain; never fails the run.
-    const topUp = await requestTopUpIfLow();
-    if (topUp) steps.push(topUpStep(topUp, agent.name));
-    return NextResponse.json({ ...payload, settlement, funding, topUp, agent: { name: agent.name, address: agent.address }, steps });
+    const topUp = await requestTopUpIfLow(buyer);
+    if (topUp) steps.push(topUpStep(topUp, buyer.name));
+    return NextResponse.json({ ...payload, settlement, funding, topUp, agent: { name: buyer.name, address: buyer.address, kind: buyer.kind }, steps });
   } catch (err) {
-    const topUp = await requestTopUpIfLow();
-    if (topUp) steps.push(topUpStep(topUp, agent.name));
+    const topUp = await requestTopUpIfLow(buyer);
+    if (topUp) steps.push(topUpStep(topUp, buyer.name));
     return NextResponse.json(
       { error: err instanceof Error ? err.message : String(err), funding, topUp, steps },
       { status: 502 },

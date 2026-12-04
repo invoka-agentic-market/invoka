@@ -2,15 +2,17 @@
  * The buyer agent's x402 client (protocol v2, "exact" scheme, EIP-3009).
  *
  * The agent has its own key (AGENT_PRIVATE_KEY, server-side only) and its own
- * ENS name. When a service answers 402, the agent checks the request against
+ * ENS name. With USER_AGENTS=1 a user can have their own agent (lib/buyer.ts);
+ * choosePayment and signPayment then take that agent's limit and key. When a service answers 402, the agent checks the request against
  * what the service's ENS records say (who gets paid, which token, which chain,
  * what price) and against its spending cap, then signs a USDC authorization.
  * The x402 facilitator settles it on chain; the agent never pays gas.
  */
-import { createPublicClient, formatUnits, http, parseUnits, toHex, type Hex } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import { createPublicClient, formatUnits, http, parseUnits, toHex } from "viem";
+import type { PrivateKeyAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
-import { parentName, type ServiceEntry } from "@/lib/ens";
+import type { ServiceEntry } from "@/lib/ens";
+import { houseAgent } from "@/lib/buyer";
 
 export const X402_VERSION = 2;
 
@@ -39,16 +41,22 @@ export interface Settlement {
   amount?: string;
 }
 
-const rawKey = (process.env.AGENT_PRIVATE_KEY || "").trim();
-const account = rawKey ? privateKeyToAccount((rawKey.startsWith("0x") ? rawKey : `0x${rawKey}`) as Hex) : null;
+const house = houseAgent();
 
+/** The house agent (AGENT_PRIVATE_KEY). Per-user agents come from getAgentFor in buyer.ts. */
 export const agent = {
-  enabled: Boolean(account),
-  address: account?.address ?? null,
-  name: `${process.env.AGENT_LABEL || "concierge"}.${parentName}`,
+  enabled: Boolean(house.account),
+  address: house.address,
+  name: house.name,
   /** Largest single payment the agent may make, in USDC. */
-  maxPerRun: process.env.AGENT_MAX_PER_RUN || "2.00",
+  maxPerRun: house.maxPerRun,
 };
+
+/** The paying agent, as choosePayment needs it. */
+export interface Payer {
+  name: string;
+  maxPerRun: string;
+}
 
 const DECIMALS = 6;
 const erc20BalanceAbi = [
@@ -76,17 +84,21 @@ export function decode<T>(value: string | null): T | null {
 export const explorerTx = (network: string | undefined, tx: string) =>
   network === "eip155:84532" ? `https://sepolia.basescan.org/tx/${tx}` : `https://sepolia.etherscan.io/tx/${tx}`;
 
-/** The agent's USDC balance on the payment network the service asks for. */
-export async function agentBalance(token: `0x${string}`, network = "eip155:84532"): Promise<string | null> {
+/** An agent's USDC balance (the house agent's by default) on the payment network the service asks for. */
+export async function agentBalance(
+  token: `0x${string}`,
+  network = "eip155:84532",
+  address: `0x${string}` | null = house.address,
+): Promise<string | null> {
   const chain = chains[network];
-  if (!account || !chain) return null;
+  if (!address || !chain) return null;
   try {
     const client = createPublicClient({ chain, transport: http(process.env.BASE_SEPOLIA_RPC_URL || undefined) });
     const units = await client.readContract({
       address: token,
       abi: erc20BalanceAbi,
       functionName: "balanceOf",
-      args: [account.address],
+      args: [address],
     });
     return formatUnits(units, DECIMALS);
   } catch {
@@ -99,7 +111,7 @@ export async function agentBalance(token: `0x${string}`, network = "eip155:84532
  * why the agent refuses to pay. This is where ENS makes the payment safe: the
  * service cannot ask to be paid somewhere its name does not point to.
  */
-export function choosePayment(required: PaymentRequired, service: ServiceEntry): PaymentRequirements {
+export function choosePayment(required: PaymentRequired, service: ServiceEntry, payer: Payer = agent): PaymentRequirements {
   if (required.x402Version !== X402_VERSION) throw new Error(`Unsupported x402 version ${required.x402Version}.`);
   const ensPay = service.payment;
   const ensAddr = service.address?.toLowerCase();
@@ -107,7 +119,7 @@ export function choosePayment(required: PaymentRequired, service: ServiceEntry):
     throw new Error(`${service.name} has no price, payment or address on ENS, so the agent will not pay it.`);
   }
   const price = parseUnits(service.price.split(" ")[0], ensPay.decimals);
-  const cap = parseUnits(agent.maxPerRun, DECIMALS);
+  const cap = parseUnits(payer.maxPerRun, DECIMALS);
   const reasons: string[] = [];
   for (const option of required.accepts ?? []) {
     if (option.scheme !== "exact") { reasons.push(`scheme ${option.scheme}`); continue; }
@@ -116,14 +128,21 @@ export function choosePayment(required: PaymentRequired, service: ServiceEntry):
     if (option.asset.toLowerCase() !== ensPay.token.toLowerCase()) { reasons.push("token differs from ENS"); continue; }
     if (option.payTo.toLowerCase() !== ensAddr) { reasons.push(`pays ${option.payTo}, but ENS addr is ${service.address}`); continue; }
     if (BigInt(option.amount) !== price) { reasons.push(`asks ${formatUnits(BigInt(option.amount), DECIMALS)}, ENS price is ${service.price}`); continue; }
-    if (BigInt(option.amount) > cap) { reasons.push(`price above the agent's cap of ${agent.maxPerRun} USDC`); continue; }
+    if (BigInt(option.amount) > cap) { reasons.push(`price above the agent's cap of ${payer.maxPerRun} USDC`); continue; }
     return option;
   }
   throw new Error(`The agent refused to pay ${service.name}: ${reasons.join("; ") || "no payment options"}.`);
 }
 
-/** Sign an EIP-3009 TransferWithAuthorization and return the PAYMENT-SIGNATURE header value. */
-export async function signPayment(required: PaymentRequired, option: PaymentRequirements): Promise<string> {
+/**
+ * Sign an EIP-3009 TransferWithAuthorization and return the PAYMENT-SIGNATURE header value.
+ * Signs with the house agent's key unless another agent's account is given.
+ */
+export async function signPayment(
+  required: PaymentRequired,
+  option: PaymentRequirements,
+  account: PrivateKeyAccount | null = house.account,
+): Promise<string> {
   if (!account) throw new Error("The buyer agent has no key (set AGENT_PRIVATE_KEY in web/.env).");
   const chain = chains[option.network];
   const now = Math.floor(Date.now() / 1000);

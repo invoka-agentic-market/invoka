@@ -72,13 +72,19 @@ const REGISTRAR_FUNDING = parseEther("0.003");
 const factory = getAddress(SEPOLIA_V2.verifiableFactory);
 const BASE_COIN = evmCoinType(BASE_SEPOLIA);
 
-/** Salt of an agent's own resolver: keccak256("InvokaAgentResolver", namehash, version). */
-export function agentResolverSalt(name: string, version = 0n): bigint {
+/**
+ * Salt of an agent's own resolver: keccak256("InvokaAgentResolver", namehash, owner, agent), as in
+ * web/src/lib/user-agents/ens.ts. The owner and agent are part of it, so a resolver set up for one
+ * wallet is never reused for another wallet's registration of the same label. (spike-test, the
+ * first agent, used an earlier salt; once a name is registered its resolver is read from the
+ * registry instead.)
+ */
+export function agentResolverSalt(name: string, owner: Address, agent: Address): bigint {
   return BigInt(
     keccak256(
       encodeAbiParameters(
-        [{ type: "bytes32" }, { type: "bytes32" }, { type: "uint256" }],
-        [keccak256(stringToHex("InvokaAgentResolver")), namehash(name), version],
+        [{ type: "bytes32" }, { type: "bytes32" }, { type: "address" }, { type: "address" }],
+        [keccak256(stringToHex("InvokaAgentResolver")), namehash(name), owner, agent],
       ),
     ),
   );
@@ -337,8 +343,13 @@ export async function userAgent(
   const user = getAddress(opts.owner);
   const agent = getAddress(opts.agent);
   const name = `${label}.${ns.name}`;
-  const salt = agentResolverSalt(name);
-  const resolver = await predictProxyAddress(registrar, salt);
+  const salt = agentResolverSalt(name, user, agent);
+  const owner = await publicClient.readContract({ address: ns.registry, abi: userRegistryAbi, functionName: "findOwner", args: [label] });
+  // Once registered, the name's resolver is the one in the registry.
+  const resolver =
+    owner === zeroAddress
+      ? await predictProxyAddress(registrar, salt)
+      : getAddress(await publicClient.readContract({ address: ns.registry, abi: userRegistryAbi, functionName: "getResolver", args: [label] }));
   const stranger = getAddress(`0x${keccak256(stringToHex("another user's agent")).slice(26)}`);
   const records: AgentRecords = {
     description: `Buyer agent owned by ${user}. It pays for Invoka lab analyses with x402 (USDC on Base Sepolia).`,
@@ -358,7 +369,6 @@ export async function userAgent(
       }),
     });
   }
-  const owner = await publicClient.readContract({ address: ns.registry, abi: userRegistryAbi, functionName: "findOwner", args: [label] });
   if (owner === zeroAddress) {
     steps.push({
       title: `register ${name}: owner ${user} (may change its resolver), resolver ${resolver}`,

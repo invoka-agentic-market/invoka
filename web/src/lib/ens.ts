@@ -4,7 +4,7 @@
  * records the API *would* publish (GET /ens/records) and marks them "not on ENS".
  */
 import { createPublicClient, createWalletClient, http, parseAbi, toHex } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { mainnet, sepolia } from "viem/chains";
 import { normalize, packetToBytes } from "viem/ens";
 
@@ -244,13 +244,21 @@ export interface Purchase {
  * AGENT_ENS_UPDATES=1. Never throws, so a failed record write cannot fail a paid run.
  * Returns the Sepolia transaction hash, or null when skipped or failed.
  */
-export async function recordPurchaseOnEns(purchase: Purchase): Promise<`0x${string}` | null> {
+export async function recordPurchaseOnEns(
+  purchase: Purchase,
+  /** A user's own agent: its name and key. The house agent (AGENT_PRIVATE_KEY) by default. */
+  payer?: { name: string; account: PrivateKeyAccount | null },
+): Promise<`0x${string}` | null> {
   if (process.env.AGENT_ENS_UPDATES !== "1") return null;
   const rawKey = (process.env.AGENT_PRIVATE_KEY || "").trim();
-  if (!rawKey) return null;
+  if (!payer && !rawKey) return null;
   try {
-    const account = privateKeyToAccount((rawKey.startsWith("0x") ? rawKey : `0x${rawKey}`) as `0x${string}`);
-    const name = normalize(`${process.env.AGENT_LABEL || "concierge"}.${parentName}`);
+    const account = payer
+      ? payer.account
+      : privateKeyToAccount((rawKey.startsWith("0x") ? rawKey : `0x${rawKey}`) as `0x${string}`);
+    if (!account) return null;
+    const name = normalize(payer?.name ?? `${process.env.AGENT_LABEL || "concierge"}.${parentName}`);
+    // A user's agent has its own resolver, which lets its key set only this record.
     const resolver = await ensClient.getEnsResolver({ name });
     const wallet = createWalletClient({
       account,
