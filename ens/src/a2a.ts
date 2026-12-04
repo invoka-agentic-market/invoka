@@ -74,6 +74,14 @@ async function sendMessage(url: string, message: A2AMessage): Promise<SendResult
 
 const metadataOf = (task?: A2ATask) => (task?.status.message?.metadata ?? {}) as Record<string, unknown>;
 
+/** The x402 settlement transaction of a completed, paid A2A task, if there is one. */
+export function settlementTx(result: SendResult): `0x${string}` | null {
+  if (result.task?.status.state !== "TASK_STATE_COMPLETED") return null;
+  const receipts = metadataOf(result.task)["x402.payment.receipts"];
+  const tx = Array.isArray(receipts) ? (receipts[0] as { transaction?: unknown } | undefined)?.transaction : undefined;
+  return typeof tx === "string" && /^0x[0-9a-fA-F]{64}$/.test(tx) ? (tx as `0x${string}`) : null;
+}
+
 /** Ask a service for its price over A2A. */
 export async function a2aQuote(cardUrl: string): Promise<{ card: AgentCard; result: SendResult }> {
   const card = await fetchCard(cardUrl);
@@ -89,7 +97,11 @@ export async function a2aQuote(cardUrl: string): Promise<{ card: AgentCard; resu
  * Call a service over A2A: `sample` runs the bundled sample (gcms-profile, free), file URLs
  * start a run, anything else asks for the price. `cardUrl` overrides the ENS record (local testing).
  */
-export async function a2aCall(name: string, args: string[], cardUrl?: string): Promise<unknown> {
+export async function a2aCall(
+  name: string,
+  args: string[],
+  cardUrl?: string,
+): Promise<SendResult & { card: string; skills?: string[]; note?: string }> {
   const card = cardUrl ?? (await readText(name, "agent-endpoint[a2a]"));
   if (!card) throw new Error(`${name} has no agent-endpoint[a2a] record yet.`);
   const agentCard = await fetchCard(card);

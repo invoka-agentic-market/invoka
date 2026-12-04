@@ -53,7 +53,9 @@ export async function verify(f: Fleet, only: string[]): Promise<void> {
   const ids = deployment.erc8004?.agents ?? {};
   const names = only.length ? only.map((n) => n.toLowerCase()) : f.names;
   let failed = 0;
+  let total = 0;
   const check = (ok: boolean, label: string, detail = "") => {
+    total++;
     if (!ok) failed++;
     console.log(`  ${ok ? "✓" : "✗"} ${label}${detail ? `  (${detail})` : ""}`);
   };
@@ -222,6 +224,6 @@ export async function verify(f: Fleet, only: string[]): Promise<void> {
   }
 
   const sent = deployment.txs.filter((t) => t.status === "success").length;
-  console.log(`\n${failed === 0 ? "✓ all checks passed" : `✗ ${failed} check(s) failed`}  (${sent} transactions in ens/deployments/sepolia.json, e.g. ${explorerTx(deployment.txs[0]?.hash ?? "")})`);
+  console.log(`\n${failed === 0 ? `✓ all ${total} checks passed` : `✗ ${failed} of ${total} checks failed`}  (${sent} transactions in ens/deployments/sepolia.json, e.g. ${explorerTx(deployment.txs[0]?.hash ?? "")})`);
   if (failed) process.exitCode = 1;
 }

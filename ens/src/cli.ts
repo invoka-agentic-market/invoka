@@ -1,5 +1,5 @@
 import type { Hex } from "viem";
-import { a2aCall } from "./a2a.js";
+import { a2aCall, settlementTx } from "./a2a.js";
 import { a2a, agentRecord, delegate, erc8004, loadFleet, snapshot, standards, subnames } from "./agents.js";
 import { callService, describeService, findServices, trackRecord } from "./discovery.js";
 import { verify } from "./verify.js";
@@ -28,7 +28,8 @@ ENSv2 agent fleet (Sepolia). Each prints a simulated dry run; add --send to broa
 
 A2A client:
   a2a-call <ens-name> [sample | url... | question] [--card <agent-card-url>]
-                              find the agent card on ENS, then quote or run over A2A (pays with x402)`;
+                              find the agent card on ENS, then quote or run over A2A (pays with x402);
+                              with AGENT_ENS_UPDATES=1 the agent then records the purchase on its ENS name`;
 
 const option = (name: string) => {
   const i = args.indexOf(name);
@@ -37,6 +38,29 @@ const option = (name: string) => {
 /** Positional arguments, without --flags and their values. */
 const positional = (...flags: string[]) =>
   args.filter((a, i) => !a.startsWith("--") && !flags.includes(args[i - 1] ?? ""));
+
+/**
+ * After a paid run, the buyer agent writes the purchase to its own ENS name with its own key
+ * (xyz.invoka.last-purchase, the one record it may set). On with AGENT_ENS_UPDATES=1, as in
+ * the web app. The payment is checked on Base Sepolia against the service's ENS records
+ * first. Never fails the run: the run is already paid and printed.
+ */
+async function recordPurchase(service: string, tx: Hex | null): Promise<void> {
+  if (!tx) return;
+  if (process.env.AGENT_ENS_UPDATES !== "1") {
+    console.error(`\nTo record this purchase on ENS: AGENT_ENS_UPDATES=1, or pnpm agent-record --send --service ${service} --tx ${tx}`);
+    return;
+  }
+  const exitCode = process.exitCode;
+  try {
+    console.log("\nRecording the purchase on the buyer agent's ENS name:");
+    await agentRecord(await loadFleet(), { send: true, service: service.toLowerCase(), tx });
+  } catch (err) {
+    console.error(`The purchase was paid but not recorded on ENS: ${err instanceof Error ? err.message.split("\n")[0] : err}`);
+  } finally {
+    process.exitCode = exitCode;
+  }
+}
 
 async function main() {
   switch (command) {
@@ -78,7 +102,9 @@ async function main() {
     case "a2a-call": {
       const [name, ...rest] = positional("--card");
       if (!name) throw new Error("a2a-call needs an ENS name");
-      return print(await a2aCall(name, rest, option("--card")));
+      const result = await a2aCall(name, rest, option("--card"));
+      print(result);
+      return recordPurchase(name, settlementTx(result));
     }
     case "verify":
       return verify(await loadFleet(), args.filter((a) => !a.startsWith("--")));

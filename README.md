@@ -137,6 +137,7 @@ ENS names and records live on **Ethereum Sepolia**; payments settle on **Base Se
 | `agent-context` | What it does, inputs, how to call it (plain text for an LLM) | AI agents ([ENSIP-26](https://docs.ens.domains/ensip/26), draft) |
 | `agent-endpoint[mcp]` | `https://api…/mcp` | AI agents (ENSIP-26, draft) |
 | `agent-endpoint[web]` | `https://api…/services/gcms-profile` (JSON manifest) | apps, agents |
+| `agent-endpoint[a2a]` | `https://api…/services/gcms-profile/.well-known/agent-card.json` (A2A Agent Card) | AI agents (ENSIP-26, draft; [A2A](https://a2a-protocol.org)) |
 | `xyz.invoka.service` | `{"v":1,"input":"mzML","files":"1","run":"https://api…/run-from-urls"}` | clients |
 | `xyz.invoka.code` | SHA-256 of the analysis code | verification |
 | `xyz.invoka.reports` | `https://api…/services/gcms-profile/reports` | track record |
@@ -164,11 +165,12 @@ The services are published on the test name **`labagents.eth`** while `invoka.et
 | Subname registry (ENSv2 UserRegistry) | [`0x4e4Df6f64e5127E068008644B60a867c259cAE6c`](https://sepolia.etherscan.io/address/0x4e4Df6f64e5127E068008644B60a867c259cAE6c) |
 | Resolver (ENSv2 Permissioned Resolver) | [`0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A`](https://sepolia.etherscan.io/address/0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A) (its transactions are the record writes) |
 
-On December 4, 2026 (UTC), `pnpm --dir ens verify` passed every check:
+On December 4, 2026 (UTC), `pnpm --dir ens verify` passed all 54 checks:
 
 - The four agent names are registered in the parent's subname registry and resolve through the ENS Universal Resolver from their own entry, with every record unchanged.
-- The records on chain match what the live site publishes at `https://invoka-iota.vercel.app/ens/records`, and the MCP and web endpoints answer.
-- `xyz.invoka.code` matches the analysis code in this repository.
+- The records on chain match what the live site publishes at `https://invoka-iota.vercel.app/ens/records`, and the MCP, web and A2A endpoints answer. Each service's A2A quote matches its ENS price.
+- `xyz.invoka.code` matches the analysis code in this repository and on the live site.
+- The buyer agent's last purchase on ENS is a real USDC payment on Base Sepolia, at the price and to the payee on ENS.
 
 ## ENSv2 agents: proof for judges
 
@@ -178,7 +180,10 @@ Every agent is a real ENSv2 name with an on-chain ERC-8004 identity, ENSIP-31 pa
 cd ens && pnpm install
 ENS_PARENT_NAME=labagents.eth pnpm verify   # name → registry → records → endpoints → code hash → ERC-8004 → payment
 ENS_PARENT_NAME=labagents.eth pnpm snapshot # every record, and where each name resolves from
+pnpm a2a-call gcms-profile.labagents.eth sample   # find the A2A card on ENS, run the free sample over A2A
 ```
+
+The first command ends with `✓ all 54 checks passed`.
 
 | Name | Role | Name owner | ERC-8004 agent | Paid in |
 | --- | --- | --- | --- | --- |
@@ -192,8 +197,8 @@ What each piece shows:
 - **ENSv2 subnames.** `labagents.eth` points to its own [UserRegistry](https://sepolia.etherscan.io/address/0x4e4Df6f64e5127E068008644B60a867c259cAE6c) (deployed through the ENSv2 VerifiableFactory). Each agent is registered there, owned by the wallet it resolves to, with the same resolver as before. The parent keeps all registry roles.
 - **ERC-8004 identity, linked both ways ([ENSIP-25](https://docs.ens.domains/ensip/25)).** Each agent is registered in the ERC-8004 [Identity Registry](https://sepolia.etherscan.io/address/0x8004A818BFB912233c491871b3d84c89A494BD9e). Its registration file is stored on chain as a `data:` URI and lists the ENS name as a service. Each ENS name carries `agent-registration[<registry>][<id>] = 1`. The buyer agent's ERC-8004 wallet is its paying wallet, set with its own EIP-712 signature.
 - **Payment preferences ([ENSIP-31](https://docs.ens.domains/ensip/31)).** Each service has a `payment-preference` data record for USDC on Base Sepolia and its Base Sepolia address (ENSIP-11). They agree with `xyz.invoka.payment`, which the x402 flow uses. `pnpm describe <name>` and the ENS MCP server return both, parsed.
-- **Enhanced Access Control.** The owner granted the buyer agent's address the right to set only `xyz.invoka.last-purchase` (`grantSetterRoles`). The agent then wrote its last purchase with its own key, once from the CLI and once from the web app's `recordPurchaseOnEns`. `pnpm delegate` simulates the agent trying to change a price or a description: both revert with `EACUnauthorizedAccountRoles`. `verify` checks that the recorded purchase is a real USDC transfer on Base Sepolia, at the price and payee on ENS.
-- **A2A.** Each service serves an A2A 1.0 Agent Card at `/services/{label}/.well-known/agent-card.json` and a JSON-RPC endpoint at `/services/{label}/a2a`. Over A2A a client can get a quote, run the service, and pay with x402 (the A2A x402 extension), through the same verify, run, settle path as the HTTP API. `pnpm a2a-call <name>` is an A2A client that finds the card through `agent-endpoint[a2a]` on ENS. The ENS record and the ERC-8004 files that list the card go out after the next deploy, with `pnpm a2a --send` (see [docs/ens-agents.md](docs/ens-agents.md#a2a)).
+- **Enhanced Access Control.** The owner granted the buyer agent's address the right to set only `xyz.invoka.last-purchase` (`grantSetterRoles`). The agent then wrote its last purchase with its own key: from the CLI, from the web app's `recordPurchaseOnEns`, and automatically after a paid A2A run. `pnpm delegate` simulates the agent trying to change a price or a description: both revert with `EACUnauthorizedAccountRoles`. `verify` checks that the recorded purchase is a real USDC transfer on Base Sepolia, at the price and payee on ENS.
+- **A2A.** Each service serves an A2A 1.0 Agent Card at `/services/{label}/.well-known/agent-card.json` and a JSON-RPC endpoint at `/services/{label}/a2a`. Over A2A a client can get a quote, run the service, and pay with x402 (the A2A x402 extension), through the same verify, run, settle path as the HTTP API. `pnpm a2a-call <name>` is an A2A client that finds the card through `agent-endpoint[a2a]` on ENS, checks the payment request against the ENS price and payee, and pays. Each service's ERC-8004 file lists the same card. On December 4 the buyer agent found `gcms-profile.labagents.eth`'s card on ENS, paid 0.50 USDC over A2A, got its report, and recorded the purchase on its own ENS name (transactions 18 to 22, details in [docs/ens-agents.md](docs/ens-agents.md#a2a-on-chain-and-live-december-4-2026)).
 - **Dry run first.** Each step is a command (`subnames`, `erc8004`, `standards`, `delegate`, `agent-record`) that simulates its transactions against Sepolia (`eth_simulateV1`), shows every record before and after, and only broadcasts with `--send`. Re-running any of them now finds nothing to send.
 
 All transactions (also in [ens/deployments/sepolia.json](ens/deployments/sepolia.json)):
@@ -217,8 +222,13 @@ All transactions (also in [ens/deployments/sepolia.json](ens/deployments/sepolia
 | 15 | 0.0005 SepoliaETH to the agent for its own gas | [0x990f6b57…](https://sepolia.etherscan.io/tx/0x990f6b57cc3c2678f628bf28d9e98ab16dae0180a8dd10c9fe8c8ee0e452993f) |
 | 16 | The agent records its `gcms-compare` purchase (CLI, agent's key) | [0x407a100e…](https://sepolia.etherscan.io/tx/0x407a100ef81abbd2e1a0c4c915f1419ac31b36d71b13d18a853c4d89029cf5f4) |
 | 17 | The agent records its `gcms-identify` purchase (web app helper, agent's key) | [0x28403d0c…](https://sepolia.etherscan.io/tx/0x28403d0c395601ab6638821fc6b3c9410497a6ea9788230f6a8e83eda94fe69f) |
+| 18 | `agent-endpoint[a2a]` and the new code hash on the 3 services (one resolver `multicall`) | [0xa07ad6d7…](https://sepolia.etherscan.io/tx/0xa07ad6d771ffb91a35db043ba63a1f345fcbb8e07466cb9751497ef5d125c7e8) |
+| 19 | ERC-8004: agent #11577's file lists its A2A card | [0x05c0691e…](https://sepolia.etherscan.io/tx/0x05c0691e4dea3f56d4bfe643296e4cd4a0d0a2bacc07a40c1fd0e8709600d18b) |
+| 20 | ERC-8004: agent #11578's file lists its A2A card | [0x6a32b831…](https://sepolia.etherscan.io/tx/0x6a32b831d0887f56544259a34c9c0dcca9b99269754774b713feaa4c2ee86c49) |
+| 21 | ERC-8004: agent #11579's file lists its A2A card | [0xd348950b…](https://sepolia.etherscan.io/tx/0xd348950bb1f701c95b9da9bb973273745f9f278c16bc0b855f7ef69636ea2603) |
+| 22 | After a paid A2A run, the agent records its `gcms-profile` purchase (A2A client, agent's key) | [0xb87b49a4…](https://sepolia.etherscan.io/tx/0xb87b49a45ff3fa23003cf60be43f0acf78db8f54fa315d725e7508f12c5eb4d1) |
 
-The payments behind 16 and 17 are x402 USDC transfers on Base Sepolia: [gcms-compare](https://sepolia.basescan.org/tx/0xe6929649383d8ec102bc196d967dd68343ae33c37adbc8b42c0cc411ef2d2e44) and [gcms-identify](https://sepolia.basescan.org/tx/0x273a874c8e3c315464dfb199ce9a1d778114c224657b828bfaf13cd8cdfb205c). Details, limits and the after-deploy steps are in [docs/ens-agents.md](docs/ens-agents.md).
+The payments behind 16, 17 and 22 are x402 USDC transfers on Base Sepolia: [gcms-compare](https://sepolia.basescan.org/tx/0xe6929649383d8ec102bc196d967dd68343ae33c37adbc8b42c0cc411ef2d2e44), [gcms-identify](https://sepolia.basescan.org/tx/0x273a874c8e3c315464dfb199ce9a1d778114c224657b828bfaf13cd8cdfb205c) and [gcms-profile over A2A](https://sepolia.basescan.org/tx/0x98e503179461876253d294a2eecdecc0a4e9929bf73189836cd11065b0c8ea61) ([report](https://invoka-iota.vercel.app/reports/c51411953eb64e1e)). Details and limits are in [docs/ens-agents.md](docs/ens-agents.md).
 
 ## Repository layout
 
