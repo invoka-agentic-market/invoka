@@ -1,11 +1,11 @@
 import { createConfig, http, injected } from "wagmi";
-import { sepolia } from "wagmi/chains";
+import { baseSepolia, sepolia } from "wagmi/chains";
 
-/** Browser wallet (MetaMask or any injected wallet) on Sepolia. */
+/** Browser wallet (MetaMask or any injected wallet): Sepolia for sign-in, Base Sepolia to sign approvals. */
 export const wagmiConfig = createConfig({
-  chains: [sepolia],
+  chains: [sepolia, baseSepolia],
   connectors: [injected()],
-  transports: { [sepolia.id]: http() },
+  transports: { [sepolia.id]: http(), [baseSepolia.id]: http() },
   ssr: true,
 });
 

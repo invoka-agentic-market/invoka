@@ -6,6 +6,7 @@ import { useConnection } from "wagmi";
 import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
+import { PendingApprovals } from "@/components/PendingApprovals";
 import { PrivateAnalysis } from "@/components/PrivateAnalysis";
 import { RunTrail } from "@/components/RunTrail";
 import { CATEGORIES, categoryLabel, categoryOf } from "@/lib/catalog";
@@ -431,6 +432,9 @@ export default function HomePage() {
             <a href="/transparency" className="text-xs text-gray-300 hover:text-white">
               Transparency
             </a>
+            <a href="/approvals" className="text-xs text-gray-300 hover:text-white">
+              Approvals
+            </a>
             {directory && !directory.error && (!demoOnly || hostedAiAvailable || privateAnalysesAvailable) && (
               <WalletBar onSession={setSession} />
             )}
@@ -835,6 +839,7 @@ export default function HomePage() {
               ) : (
                 <p className="text-xs text-gray-400">Paying services is not set up on this server yet.</p>
               )}
+              <PendingApprovals refreshKey={agentInfo} />
               <p className="text-[11px] text-gray-500">
                 Pays services with x402 after checking their ENS records. It never pays more than its limit. It can
                 first buy the USDC it needs on Uniswap with ETH.
