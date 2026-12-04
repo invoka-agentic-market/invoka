@@ -33,13 +33,25 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on Base Sepolia. When it is short of the token a service asks for, it **buys exactly the missing amount on Uniswap v3 with ETH, then pays**. Uniswap is part of the payment path, not a side quote.
 
 1. The service answers HTTP 402. The agent checks the request against the service's ENS records ([route.ts#L112](web/src/app/api/run/route.ts#L112)).
-2. [`fundPayment`](web/src/lib/swap.ts#L86) reads the agent's balance of the requested token and decides how much to buy ([`amountToBuy`](web/src/lib/sponsor-chain.ts#L144)).
+2. [`fundPayment`](web/src/lib/swap.ts#L103) reads the agent's balance of the requested token and decides how much to buy ([`amountToBuy`](web/src/lib/sponsor-chain.ts#L217)).
 3. [`bestExactOutputQuote`](web/src/lib/sponsor-chain.ts#L65) gets a QuoterV2 exact-output quote from every fee tier (0.01%, 0.05%, 0.3%, 1%) at one block, and takes the cheapest pool.
-4. The quote plus 1% slippage must fit the agent's swap cap of 0.0003 ETH ([`maxEthIn`](web/src/lib/sponsor-chain.ts#L151), [cap check](web/src/lib/swap.ts#L132)).
-5. One transaction to SwapRouter02: `multicall(deadline, [exactOutputSingle, refundETH])`, paid in ETH, with the agent as recipient ([`fundingSwapCall`](web/src/lib/sponsor-chain.ts#L159)). It is simulated right before it is sent ([swap.ts#L155](web/src/lib/swap.ts#L155)). The ETH actually spent is read from the pool's `Swap` event ([swap.ts#L178](web/src/lib/swap.ts#L178)).
-6. Only then does the agent sign the x402 payment ([route.ts#L119](web/src/app/api/run/route.ts#L119)). The run's steps and receipt show the swap with a Basescan link ([page.tsx#L1041](web/src/app/page.tsx#L1041)). If any step fails, nothing is paid.
+4. The quote plus 1% slippage must fit the agent's swap cap of 0.0003 ETH ([`maxEthIn`](web/src/lib/sponsor-chain.ts#L224), [cap check](web/src/lib/swap.ts#L164)).
+5. One transaction to SwapRouter02: `multicall(deadline, [exactOutputSingle, refundETH])`, paid in ETH, with the agent as recipient ([`fundingSwapCall`](web/src/lib/sponsor-chain.ts#L232)). It is simulated right before it is sent ([swap.ts#L187](web/src/lib/swap.ts#L187)). The ETH actually spent is read from the pool's `Swap` event ([swap.ts#L210](web/src/lib/swap.ts#L210)).
+6. Only then does the agent sign the x402 payment ([route.ts#L130](web/src/app/api/run/route.ts#L130)). The run's steps and receipt show the swap with a Basescan link ([page.tsx#L1076](web/src/app/page.tsx#L1076)). If any step fails, nothing is paid.
 
-`AGENT_FUNDING=auto` (default) swaps only when the agent is short. `swap` buys the full price before every payment, for a repeatable demo. `off` never swaps. The [sponsors page](https://invoka-iota.vercel.app/sponsors) shows the mode, the live quote, and a recorded swap (`UNISWAP_SWAP_TX`) verified on chain ([`verifySwap`](web/src/lib/sponsor-chain.ts#L99)).
+`AGENT_FUNDING=auto` (default) swaps only when the agent is short. `swap` buys the full price before every payment, for a repeatable demo. `off` never swaps. The [sponsors page](https://invoka-iota.vercel.app/sponsors) shows the mode, the live quote, and a recorded swap (`UNISWAP_SWAP_TX`) verified on chain ([`verifySwap`](web/src/lib/sponsor-chain.ts#L172)). The run page shows the mode and that swap on the buyer agent's card. When a run does not swap, its payment step says why (for example, the agent already holds enough USDC).
+
+**Real swap on Base Sepolia (December 4, 2026).** The buyer agent ran `fundPayment` through `scripts/uniswap-check.mjs --send` and bought exactly 0.50 USDC. This tx has no x402 payment. It is logged in [uniswap-base-sepolia.json](web/deployments/uniswap-base-sepolia.json).
+
+| What | Value |
+| --- | --- |
+| Swap tx | [`0x8a360f84…a65b80b`](https://sepolia.basescan.org/tx/0x8a360f84579f4800b062d78e5d12244efaf802082fcf97487700d1e68a65b80b), block 67336390 |
+| From | buyer agent `0xa888841a5eF670Fe103BD050a6386800daAA8A94` (`concierge.labagents.eth`) |
+| Bought | 0.50 USDC (exact output) |
+| Paid | 0.000122242439915937 ETH, equal to the QuoterV2 quote at block 67336380. The 1% slippage room (0.000001222 ETH) was refunded in the same tx. |
+| Pool | WETH/USDC 0.3% [`0x46880b40…dD25F4Ad`](https://sepolia.basescan.org/address/0x46880b404CD35c165EDdefF7421019F8dD25F4Ad), the cheapest of the four fee tiers |
+
+**Uniswap Trading API (optional).** With `UNISWAP_API_KEY` set, the agent also asks the [Trading API](https://developers.uniswap.org/docs/api-reference/aggregator_quote) for an exact-output quote of the same purchase (native ETH in, v2/v3/v4 routes, `x-agent-info: autonomous`). [`tradingApiQuote`](web/src/lib/sponsor-chain.ts#L104) records it next to the swap and on `/sponsors` as a cross-check. The swap itself still uses the on-chain QuoterV2 price and SwapRouter02, so a missing key or an API error never blocks a payment.
 
 | Contract (Base Sepolia, 84532) | Address |
 | --- | --- |
@@ -49,7 +61,7 @@ The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on B
 | WETH | `0x4200000000000000000000000000000000000006` |
 | USDC (Circle, the x402 token) | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
 
-The addresses come from the [Uniswap v3 Base deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments) page ([sponsor-chain.ts#L24](web/src/lib/sponsor-chain.ts#L24)). To check the integration without sending anything, run `cd web && node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/uniswap-check.mjs`. It tests the rules, takes a live quote, simulates the exact swap with `eth_call`, and checks the guards. Add `--send` for one real test swap, with no x402 payment. Developer feedback is in [FEEDBACK.md](FEEDBACK.md).
+The addresses come from the [Uniswap v3 Base deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments) page ([sponsor-chain.ts#L24](web/src/lib/sponsor-chain.ts#L24)). To check the integration without sending anything, run `cd web && node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/uniswap-check.mjs`. It tests the rules, takes a live quote, simulates the exact swap with `eth_call`, and checks the guards. With `UNISWAP_API_KEY` set it also prints the Trading API quote. Add `--send` for one real test swap, with no x402 payment. Developer feedback is in [FEEDBACK.md](FEEDBACK.md).
 
 ## Sponsor integrations: Bloxchain
 

@@ -10,10 +10,13 @@
  *   best exact-output quote (QuoterV2) → cap check → simulate →
  *   SwapRouter02.multicall(deadline, [exactOutputSingle, refundETH])
  *
+ * With UNISWAP_API_KEY set, the Uniswap Trading API quotes the same purchase at the same
+ * time. Its quote is recorded with the swap as a cross-check; it never blocks the swap.
+ *
  * If any step fails, fundPayment throws a FundingError and the agent pays nothing.
  * AGENT_FUNDING picks the mode: auto (default), swap or off (see sponsor-chain.ts).
  */
-import { createPublicClient, createWalletClient, formatEther, formatUnits, http, parseEventLogs, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, fallback, formatEther, formatUnits, http, parseEventLogs, type Address, type Hex } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import {
@@ -26,7 +29,9 @@ import {
   MAX_FUNDING_WEI,
   poolAbi,
   routerAbi,
+  tradingApiQuote,
   type ExactOutputQuote,
+  type TradingApiQuote,
   type FundingMode,
 } from "@/lib/sponsor-chain";
 
@@ -54,6 +59,12 @@ export interface Funding {
   quotedIn: string;
   /** Wei sent with the swap (quote plus slippage); the rest was refunded. */
   maxIn: string;
+  /**
+   * The Uniswap Trading API's quote for the same purchase, taken at the same time as a
+   * cross-check (only when UNISWAP_API_KEY is set). It never blocks the swap.
+   */
+  apiQuote?: TradingApiQuote | null;
+  apiError?: string;
 }
 
 let account: PrivateKeyAccount | null | undefined;
@@ -65,7 +76,12 @@ function agentAccount(): PrivateKeyAccount | null {
   return account;
 }
 
-const transport = http(process.env.BASE_SEPOLIA_RPC_URL || "https://sepolia.base.org", { timeout: 15_000 });
+// The public Base Sepolia RPC sometimes fails a request; then the next one takes over. Resending
+// the same signed transaction to a second RPC is safe: same nonce, same hash.
+const transport = fallback([
+  http(process.env.BASE_SEPOLIA_RPC_URL || "https://sepolia.base.org", { timeout: 15_000 }),
+  http("https://base-sepolia-rpc.publicnode.com", { timeout: 15_000 }),
+]);
 const client = createPublicClient({ chain: baseSepolia, transport });
 
 const reason = (err: unknown) =>
@@ -82,13 +98,18 @@ function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
 /**
  * Make sure the agent holds `option.amount` of `option.asset` before it signs the
  * payment. Returns the swap, or null when no swap was needed (or funding is off).
+ * `note` receives the reason when the agent decided not to swap, for the run's steps.
  */
 export async function fundPayment(
   option: { network: string; asset: string; amount: string },
   token: { symbol?: string; decimals?: number } = {},
+  note: (text: string) => void = () => {},
 ): Promise<Funding | null> {
   const mode = fundingMode(process.env.AGENT_FUNDING);
-  if (mode === "off") return null;
+  if (mode === "off") {
+    note("Uniswap funding is off (AGENT_FUNDING=off): the agent pays from the tokens it holds.");
+    return null;
+  }
   if (option.network !== FUNDING_NETWORK) {
     if (mode === "swap") throw new FundingError(`Uniswap funding runs on Base Sepolia only; this service is paid on ${option.network}.`);
     return null;
@@ -98,7 +119,7 @@ export async function fundPayment(
   if (!/^0x[0-9a-fA-F]{40}$/.test(option.asset) || !/^[0-9]{1,30}$/.test(option.amount)) {
     throw new FundingError("The payment request has an invalid token or amount.");
   }
-  return oneAtATime(() => swapIfShort(agent, mode, option.asset as Address, BigInt(option.amount), token));
+  return oneAtATime(() => swapIfShort(agent, mode, option.asset as Address, BigInt(option.amount), token, note));
 }
 
 async function swapIfShort(
@@ -107,6 +128,7 @@ async function swapIfShort(
   tokenOut: Address,
   amount: bigint,
   token: { symbol?: string; decimals?: number },
+  note: (text: string) => void,
 ): Promise<Funding | null> {
   // "swap" always buys the full price, so only "auto" needs the balance. If it cannot be
   // read, pay as before: the facilitator checks the funds and nothing is charged if short.
@@ -115,19 +137,29 @@ async function swapIfShort(
     try {
       balance = await client.readContract({ address: tokenOut, abi: erc20Abi, functionName: "balanceOf", args: [agent.address] });
     } catch {
+      note("Could not read the agent's token balance, so it pays without a swap (AGENT_FUNDING=auto).");
       return null;
     }
   }
+  const symbol = token.symbol ?? "USDC";
   const buy = amountToBuy(mode, balance, amount);
-  if (buy === BigInt(0)) return null;
-  const label = `${formatUnits(buy, token.decimals ?? 6)} ${token.symbol ?? "USDC"}`;
-
-  let quote: ExactOutputQuote;
-  try {
-    quote = await bestExactOutputQuote(tokenOut, buy);
-  } catch (err) {
-    throw new FundingError(`Uniswap has no usable quote for ${label} on Base Sepolia right now (${reason(err)}). Nothing was paid.`);
+  if (buy === BigInt(0)) {
+    note(`The agent already holds ${formatUnits(balance, token.decimals ?? 6)} ${symbol}, enough for this price. AGENT_FUNDING=auto buys only a shortfall.`);
+    return null;
   }
+  const label = `${formatUnits(buy, token.decimals ?? 6)} ${symbol}`;
+
+  // The on-chain QuoterV2 price decides. The Trading API quote (optional) is recorded beside it.
+  const [onChain, api] = await Promise.allSettled([
+    bestExactOutputQuote(tokenOut, buy),
+    tradingApiQuote(tokenOut, buy, agent.address),
+  ]);
+  if (onChain.status === "rejected") {
+    throw new FundingError(`Uniswap has no usable quote for ${label} on Base Sepolia right now (${reason(onChain.reason)}). Nothing was paid.`);
+  }
+  const quote: ExactOutputQuote = onChain.value;
+  const apiQuote = api.status === "fulfilled" ? api.value : null;
+  const apiError = api.status === "rejected" ? reason(api.reason) : undefined;
   const maxIn = maxEthIn(quote.amountIn);
   if (maxIn > MAX_FUNDING_WEI) {
     throw new FundingError(
@@ -190,5 +222,7 @@ async function swapIfShort(
     amountIn: spent.toString(),
     quotedIn: quote.amountIn.toString(),
     maxIn: maxIn.toString(),
+    ...(apiQuote ? { apiQuote } : {}),
+    ...(apiError ? { apiError } : {}),
   };
 }

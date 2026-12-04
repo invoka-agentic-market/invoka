@@ -59,7 +59,8 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 | `BASE_SEPOLIA_RPC_URL` | Optional server RPC for live Uniswap quotes and ParticleCS evidence. Public fallbacks are built in |
 | `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX`, `BLOXCHAIN_SELF_APPROVAL_TX` | Optional public Base Sepolia addresses and transaction hashes from `web/deployments/bloxchain-base-sepolia.json`. The last one is optional and adds the agent's rejected self-approval to the card |
 | `AGENT_FUNDING` | `auto` (default) swaps on Uniswap only when the buyer agent is short of USDC, `swap` buys the full price before every payment, `off` never swaps. Use `swap` only when the agent holds Base Sepolia ETH |
-| `UNISWAP_SWAP_TX` | Optional public Base Sepolia hash of a real agent swap, shown on `/sponsors` |
+| `UNISWAP_SWAP_TX` | Optional public Base Sepolia hash of a real agent swap, shown on `/sponsors` and on the run page's agent card. The recorded one is in `web/deployments/uniswap-base-sepolia.json` |
+| `UNISWAP_API_KEY` | Optional Uniswap Trading API key from developers.uniswap.org. Adds a Trading API quote next to each swap and on `/sponsors`. Keep it server-side |
 | `AGENT_ENS_UPDATES=1` | Lets the buyer agent write `xyz.invoka.last-purchase` on its own ENS name after a settled payment. It needs Sepolia ETH for gas |
 | `FACILITATOR_FALLBACK_URLS` | API only. Comma-separated x402 facilitators tried after the main one. Default `https://facilitator.payai.network` |
 
