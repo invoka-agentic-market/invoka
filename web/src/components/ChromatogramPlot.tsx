@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import type { Annotations, Data, Layout } from "plotly.js";
-import { PlotlyChart } from "./PlotlyChart";
+import React, { useEffect, useMemo, useState } from "react";
+import type { Annotations, Config, Data, Layout } from "plotly.js";
+import { PlotlyChart, type ChartClick } from "./PlotlyChart";
 import type {
   ChromatogramPoint,
   MultiChromatogramEntry,
@@ -15,9 +15,29 @@ interface ChromatogramPlotProps {
   chromatogramsAfterAlignment: MultiChromatogramEntry[];
   /** Library names by peak number, for the first sample. */
   peakNames?: Map<number, string>;
+  /** The peak shown in the detail panel. */
+  selectedPeak?: { sampleIdx: number; peakNumber: number } | null;
+  /** A click on (or next to) a peak. */
+  onSelectPeak?: (sampleIdx: number, peakNumber: number) => void;
+}
+
+/** The peak whose integration contains rtMin, else the nearest apex within 0.1 min. */
+function peakAt(sample: SampleAnalysis | undefined, rtMin: number): number | null {
+  if (!sample) return null;
+  let best: { n: number; d: number } | null = null;
+  for (const p of sample.integrated_peaks_details) {
+    const d = Math.abs(p.rt_apex_min - rtMin);
+    const inside = rtMin >= p.rt_start_min && rtMin <= p.rt_end_min;
+    if ((inside || d <= 0.1) && (!best || d < best.d)) best = { n: p.peak_number, d };
+  }
+  return best?.n ?? null;
 }
 
 type MultiViewMode = "stacked" | "aligned" | "unaligned" | "difference" | "peaks";
+
+const CHART_CONFIG: Partial<Config> = {
+  modeBarButtonsToRemove: ["select2d", "lasso2d", "toggleSpikelines"],
+};
 
 const TRACE_COLORS = [
   "#2563eb",
@@ -54,6 +74,8 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
   chromatogramsBeforeAlignment,
   chromatogramsAfterAlignment,
   peakNames,
+  selectedPeak,
+  onSelectPeak,
 }) => {
   const isMultiFile = samples.length > 1;
   const [multiMode, setMultiMode] = useState<MultiViewMode>("stacked");
@@ -221,6 +243,8 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
     const traceMax = Math.max(...trace.map((p) => p.intensity), ...(showRawOverlay ? raw.map((p) => p.intensity) : [0]), 0);
     const traceMin = Math.min(...trace.map((p) => p.intensity));
     const hasBaseline = baseline.length > 0;
+    const shownIdx = isMultiFile ? selectedSampleIdx : 0;
+    const chosen = selectedPeak && selectedPeak.sampleIdx === shownIdx ? selectedPeak.peakNumber : null;
 
     const traces: Data[] = [];
 
@@ -240,7 +264,7 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
           type: "scatter",
           mode: "lines",
           fill: "tonexty",
-          fillcolor: "rgba(37, 99, 235, 0.16)",
+          fillcolor: peak.peak_number === chosen ? "rgba(234, 88, 12, 0.40)" : "rgba(37, 99, 235, 0.16)",
           line: { width: 0 },
           hoverinfo: "skip",
           showlegend: false,
@@ -303,7 +327,11 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
       type: "scatter",
       mode: "markers",
       name: "Peaks",
-      marker: { size: 5, color: "#dc2626" },
+      marker: {
+        size: peaks.map((p) => (p.peak_number === chosen ? 10 : 6)),
+        color: peaks.map((p) => (p.peak_number === chosen ? "#ea580c" : "#dc2626")),
+        line: { color: "white", width: 1 },
+      },
       customdata: peaks.map((p) => [
         p.peak_number,
         names?.get(p.peak_number) ?? "—",
@@ -330,7 +358,11 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
       xanchor: "center",
       yanchor: "bottom",
       yshift: 4,
-      font: { family: "Arial, sans-serif", size: 10, color: "#111827" },
+      font: {
+        family: "Arial, sans-serif",
+        size: 10,
+        color: p.peak_number === chosen ? "#c2410c" : "#111827",
+      },
     }));
     const labelRoom = names && names.size > 0 ? 1.45 : 1.18;
 
@@ -355,6 +387,8 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
       margin: { l: 60, r: 15, t: 40, b: 45 },
       hovermode: "closest",
       dragmode: "zoom",
+      // Keep the user's zoom when the selection changes.
+      uirevision: activeSample.filename,
     };
 
     return { plotData: traces, layout: plotLayout };
@@ -368,7 +402,34 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
     showRawOverlay,
     selectedSampleIdx,
     peakNames,
+    selectedPeak,
   ]);
+
+  // A click anywhere on a peak selects it; stacked and overlay views tell the sample by trace.
+  const handleClick = (point: ChartClick) => {
+    if (!onSelectPeak) return;
+    if (!isMultiFile || multiMode === "peaks") {
+      const idx = isMultiFile ? selectedSampleIdx : 0;
+      const n = peakAt(samples[idx], point.x);
+      if (n != null) onSelectPeak(idx, n);
+      return;
+    }
+    if (multiMode === "difference") return;
+    const idx = point.curveNumber;
+    const sample = samples[idx];
+    if (!sample) return;
+    // Overlays are drawn on aligned time (unaligned view: raw time).
+    const rt = multiMode === "unaligned" ? point.x : point.x - (sample.shift_seconds ?? 0) / 60;
+    const n = peakAt(sample, rt);
+    if (n != null) onSelectPeak(idx, n);
+  };
+
+  // Show the sample of a peak picked elsewhere (e.g. in the table).
+  useEffect(() => {
+    if (selectedPeak && isMultiFile && multiMode === "peaks" && selectedPeak.sampleIdx !== selectedSampleIdx) {
+      setSelectedSampleIdx(selectedPeak.sampleIdx);
+    }
+  }, [selectedPeak, isMultiFile, multiMode, selectedSampleIdx]);
 
   return (
     <div className="space-y-3">
@@ -437,13 +498,12 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
           <PlotlyChart
             data={plotData}
             layout={layout}
-            config={{
-              modeBarButtonsToRemove: ["select2d", "lasso2d", "toggleSpikelines"],
-            }}
+            config={CHART_CONFIG}
             className="w-full h-96"
+            onPointClick={handleClick}
           />
           <p className="text-xs text-gray-500 mt-2 text-center">
-            Click and drag to zoom. Double-click to reset view.
+            Click a peak to see it below. Drag to zoom, double-click to reset.
           </p>
         </div>
       ) : (

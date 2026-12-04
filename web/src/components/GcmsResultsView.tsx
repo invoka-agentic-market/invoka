@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import type { Data, Layout } from "plotly.js";
 import { ChromatogramPlot } from "./ChromatogramPlot";
-import { MassSpectraViewer } from "./MassSpectraViewer";
+import { PeakDetail } from "./PeakDetail";
 import { PlotlyChart } from "./PlotlyChart";
 import { SampleComparisonStats } from "./SampleComparisonStats";
 import { formatPpm, matchScore, pubchemSearchUrl } from "@/lib/identification";
@@ -188,6 +188,21 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
     [libraryMatches]
   );
   const hasPeakShape = fullQuantReport.some((p) => p.peak_type !== undefined);
+
+  // The peak shown in the detail panel: picked in the chart or the table; at first the largest.
+  const [picked, setPicked] = useState<{ sampleIdx: number; peakNumber: number } | null>(null);
+  const selected = useMemo(() => {
+    if (picked) return picked;
+    const largest = [...(samples[0]?.quantitative_report ?? [])].sort((a, b) => b.area_percent - a.area_percent)[0];
+    return largest ? { sampleIdx: 0, peakNumber: largest.peak_number } : null;
+  }, [picked, samples]);
+  const detailRef = useRef<HTMLElement>(null);
+  const selectPeak = useCallback((sampleIdx: number, peakNumber: number, reveal = false) => {
+    setPicked({ sampleIdx, peakNumber });
+    if (reveal) detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, []);
+  const selectedSample = selected ? samples[selected.sampleIdx] : undefined;
+  const matchByPeak = useMemo(() => new Map(libraryMatches.map((m) => [m.peak_number, m])), [libraryMatches]);
   const primary = samples[0];
   const skipped = (primary?.scan_selection?.groups ?? []).filter((g) => !g.used);
 
@@ -378,8 +393,25 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
           chromatogramsBeforeAlignment={chromBefore}
           chromatogramsAfterAlignment={chromAfter}
           peakNames={peakNames}
+          selectedPeak={selected}
+          onSelectPeak={(sampleIdx, peakNumber) => selectPeak(sampleIdx, peakNumber, true)}
         />
       </section>
+
+      {/* The selected peak: zoom, figures, mass spectrum and identification */}
+      {selected && selectedSample && (
+        <section ref={detailRef} className="space-y-3 scroll-mt-4">
+          <h3 className="text-lg font-semibold text-gray-200">Selected peak</h3>
+          <PeakDetail
+            sample={selectedSample}
+            peakNumber={selected.peakNumber}
+            match={selected.sampleIdx === 0 ? matchByPeak.get(selected.peakNumber) : undefined}
+            candidates={selected.sampleIdx === 0 ? massEntries.filter((e) => e.peak_number === selected.peakNumber) : []}
+            sampleLabel={samples.length > 1 ? `Sample ${selected.sampleIdx + 1}: ${selectedSample.filename}` : undefined}
+            onSelect={(peakNumber) => selectPeak(selected.sampleIdx, peakNumber)}
+          />
+        </section>
+      )}
 
       {/* Alignment Deviation */}
       {alignmentPlotData.length > 0 && (
@@ -403,7 +435,7 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
           <h3 className="text-lg font-semibold text-gray-200">
             Peak table
             <span className="text-sm font-normal text-gray-400 ml-2">
-              ({fullQuantReport.length} peaks, by retention time)
+              ({fullQuantReport.length} peaks, by retention time · click a row to see the peak)
             </span>
           </h3>
           {samples.length > 1 && (
@@ -464,10 +496,16 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {top50Display.map((peak) => (
+                {top50Display.map((peak) => {
+                  const isSelected = selected?.sampleIdx === tableSampleIdx && selected.peakNumber === peak.peak_number;
+                  return (
                   <tr
                     key={peak.peak_number}
-                    className="border-b border-gray-800 hover:bg-gray-800/70 transition-colors"
+                    onClick={() => selectPeak(tableSampleIdx, peak.peak_number, true)}
+                    title="Show this peak"
+                    className={`border-b border-gray-800 cursor-pointer transition-colors ${
+                      isSelected ? "bg-orange-900/30 hover:bg-orange-900/40" : "hover:bg-gray-800/70"
+                    }`}
                   >
                     <td className="px-4 py-3 font-medium text-white">
                       {peak.peak_number}
@@ -505,7 +543,8 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -516,17 +555,6 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
         )}
       </section>
 
-      {/* Mass Spectra & 2-Spectra Comparison */}
-      <section className="space-y-3">
-        <h3 className="text-lg font-semibold text-gray-200">
-          Mass Spectra &amp; 2-Spectra Comparison
-        </h3>
-        <MassSpectraViewer
-          samples={samples}
-          libraryMatches={libraryMatches}
-          massCandidates={massEntries}
-        />
-      </section>
     </div>
   );
 };
