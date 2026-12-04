@@ -9,7 +9,7 @@ import { formatEther, formatGwei, getAddress, type Address, type Hex, type Trans
 import { SEPOLIA_V2, chain, explorerTx, publicClient } from "./config.js";
 import { decodeResolved, readLabel, resolveCalldata, revertReason, type ProfileRead } from "./v2.js";
 
-export type Signer = "owner" | "agent";
+export type Signer = "owner" | "agent" | "registrar" | "user" | "stranger";
 
 export interface Step {
   title: string;
@@ -31,6 +31,18 @@ export const readKey = (r: Read): string => ("read" in r ? readLabel(r.read) : r
 export interface Signers {
   owner: Address;
   agent: Address;
+  /** The server's registrar hot wallet for <label>.agents.<parent> (user-agents.ts). */
+  registrar?: Address;
+  /** A user wallet that owns an agent name. */
+  user?: Address;
+  /** Any other address, for probes that must revert. */
+  stranger?: Address;
+}
+
+function signerAddress(from: Signers, signer: Signer): Address {
+  const address = from[signer];
+  if (!address) throw new Error(`No ${signer} address for this plan.`);
+  return address;
 }
 
 interface SimResult {
@@ -46,7 +58,7 @@ export async function simulate(steps: Step[], from: Signers, reads: Read[] = [])
   const ur = getAddress(SEPOLIA_V2.universalResolver);
   const real = steps.filter((s) => !s.probe);
   const probes = steps.filter((s) => s.probe);
-  const tx = (s: Step) => ({ account: from[s.signer], to: s.to, data: s.data, value: s.value ?? 0n });
+  const tx = (s: Step) => ({ account: signerAddress(from, s.signer), to: s.to, data: s.data, value: s.value ?? 0n });
   const calls = [
     ...real.map(tx),
     ...reads.map((r) =>
@@ -129,7 +141,7 @@ export async function dryRun(plan: Plan, from: Signers): Promise<boolean> {
     const expected = s.probe ?? "ok";
     const good = (r.ok ? "ok" : "revert") === expected;
     ok &&= good;
-    const tag = s.probe ? `probe, expect ${expected}` : `${s.signer} ${from[s.signer]}`;
+    const tag = s.probe ? `probe as ${s.signer}, expect ${expected}` : `${s.signer} ${from[s.signer]}`;
     console.log(
       `  ${good ? "✓" : "✗"} ${s.title} [${tag}] → ${r.ok ? `ok, gas ${r.gas}` : r.reason}` +
         (s.value ? `, value ${s.value} wei` : ""),
@@ -160,6 +172,13 @@ export interface Deployment {
   subregistry?: Address;
   erc8004?: { registry: Address; agents: Record<string, number> };
   delegations?: { account: Address; key: string; tx: string }[];
+  /** <label>.agents.<parent>: per-user buyer agents (user-agents.ts). */
+  userAgents?: {
+    namespace: string;
+    registry: Address;
+    registrar: Address;
+    agents: Record<string, { owner: Address; agent: Address; resolver: Address }>;
+  };
   txs: { at: string; step: string; hash: string; url: string; block: string; status: string }[];
 }
 

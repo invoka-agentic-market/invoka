@@ -20,6 +20,8 @@
     "agent-record": "tsx src/cli.ts agent-record",
     "a2a": "tsx src/cli.ts a2a",
     "a2a-call": "tsx src/cli.ts a2a-call",
+    "user-agents": "tsx src/cli.ts user-agents",
+    "user-agent": "tsx src/cli.ts user-agent",
     "verify": "tsx src/cli.ts verify",
     "mcp": "tsx src/mcp.ts",
     "typecheck": "tsc --noEmit"

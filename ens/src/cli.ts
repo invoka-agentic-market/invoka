@@ -2,6 +2,7 @@ import type { Hex } from "viem";
 import { a2aCall, settlementTx } from "./a2a.js";
 import { a2a, agentRecord, delegate, erc8004, loadFleet, snapshot, standards, subnames } from "./agents.js";
 import { callService, describeService, findServices, trackRecord } from "./discovery.js";
+import { userAgent, userAgentsNamespace } from "./user-agents.js";
 import { verify } from "./verify.js";
 import { fetchRecordSet, publish, setupResolver } from "./publish.js";
 
@@ -24,6 +25,9 @@ ENSv2 agent fleet (Sepolia). Each prints a simulated dry run; add --send to broa
   delegate [--send]           let the buyer agent's key set one record (Enhanced Access Control)
   agent-record [--send] [--tx 0x…] [--service name]   the agent records a purchase with its own key
   a2a [--send]                after the deploy: agent-endpoint[a2a], code hash and ERC-8004 files with A2A
+  user-agents [--send]        owner: agents.<parent> with its own registry; the registrar may only register there
+  user-agent <label> --owner 0x… --agent 0x… [--max-per-run 1.00] [--send]
+                              registrar: one user's agent name, with its own resolver (as the web app does)
   verify [name...]            end-to-end proof: name → records → endpoints → code → identity → payment
 
 A2A client:
@@ -105,6 +109,20 @@ async function main() {
       const result = await a2aCall(name, rest, option("--card"));
       print(result);
       return recordPurchase(name, settlementTx(result));
+    }
+    case "user-agents":
+      return userAgentsNamespace(await loadFleet(), { send: args.includes("--send") });
+    case "user-agent": {
+      const [label] = positional("--owner", "--agent", "--max-per-run");
+      const owner = option("--owner");
+      const agent = option("--agent");
+      if (!label || !owner || !agent) throw new Error("user-agent needs <label> --owner 0x… --agent 0x…");
+      return userAgent(await loadFleet(), label, {
+        send: args.includes("--send"),
+        owner: owner as Hex,
+        agent: agent as Hex,
+        maxPerRun: option("--max-per-run") ?? "1.00",
+      });
     }
     case "verify":
       return verify(await loadFleet(), args.filter((a) => !a.startsWith("--")));
