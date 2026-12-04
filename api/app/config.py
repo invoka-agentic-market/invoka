@@ -47,6 +47,9 @@ class Settings:
     payment_symbol: str = "USDC"
     payment_decimals: int = 6
     facilitator_url: str = "https://x402.org/facilitator"
+    # Facilitators to try, in order, when the main one is down or cannot send the transfer
+    # (on Dec 3, 2026 x402.org's only Base Sepolia wallet ran out of gas and every settle failed).
+    facilitator_fallback_urls: tuple[str, ...] = ("https://facilitator.payai.network",)
     # The buyer agent that pays services for users (its own ENS subname).
     buyer_agent_address: str = ""
     buyer_agent_label: str = "concierge"
@@ -125,6 +128,11 @@ def get_settings() -> Settings:
         payment_symbol=os.getenv("PAYMENT_SYMBOL", "USDC"),
         payment_decimals=int(os.getenv("PAYMENT_DECIMALS", "6")),
         facilitator_url=os.getenv("FACILITATOR_URL", "https://x402.org/facilitator").rstrip("/"),
+        facilitator_fallback_urls=tuple(
+            u.strip().rstrip("/")
+            for u in os.getenv("FACILITATOR_FALLBACK_URLS", "https://facilitator.payai.network").split(",")
+            if u.strip()
+        ),
         buyer_agent_address=os.getenv("BUYER_AGENT_ADDRESS", "").strip(),
         buyer_agent_label=os.getenv("BUYER_AGENT_LABEL", "concierge").strip().lower(),
         buyer_agent_max_per_run=os.getenv("BUYER_AGENT_MAX_PER_RUN", "2.00"),
