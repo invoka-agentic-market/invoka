@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -34,6 +35,7 @@ HEADER_REQUIRED = "PAYMENT-REQUIRED"
 HEADER_SIGNATURE = "PAYMENT-SIGNATURE"
 HEADER_RESPONSE = "PAYMENT-RESPONSE"
 _NONCE = re.compile(r"^0x[0-9a-f]{64}$")
+log = logging.getLogger("invoka.payments")
 
 
 class PaymentRequired(Exception):
@@ -130,17 +132,70 @@ def check_payload(payload: dict[str, Any], requirements: dict[str, Any]) -> tupl
     return str(auth.get("from", "")).lower(), nonce
 
 
-async def _facilitator(settings: Settings, path: str, payload: dict[str, Any], requirements: dict[str, Any]) -> dict[str, Any]:
-    body = {"x402Version": X402_VERSION, "paymentPayload": payload, "paymentRequirements": requirements}
-    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
-        resp = await client.post(f"{settings.facilitator_url}/{path}", json=body)
+# Settlement failures caused by the facilitator itself, before anything was sent on chain (for
+# example its wallet has no gas). The signed authorization is still good, so another facilitator
+# can settle it; the EIP-3009 nonce makes paying twice impossible.
+_FACILITATOR_SIDE = {"invalid_exact_evm_transaction_failed", "unexpected_settle_error"}
+
+# Plain-language reasons for the facilitator's error codes.
+_REASONS = {
+    "invalid_exact_evm_transaction_failed": "the x402 facilitator could not send the USDC transfer on chain "
+    "(for example, its own wallet is out of gas)",
+    "unexpected_settle_error": "the x402 facilitator had an internal error",
+    "invalid_exact_evm_payload_authorization_valid_before": "the payment authorization expired before the run finished",
+    "invalid_exact_evm_nonce_already_used": "this payment authorization was already used",
+    "invalid_exact_evm_insufficient_balance": "the buyer agent does not have enough USDC",
+    "invalid_exact_evm_signature": "the payment signature is not valid for this token",
+}
+
+
+def explain(code: str) -> str:
+    """A facilitator error code in plain language, keeping the code for debugging."""
+    reason = _REASONS.get(code)
+    return f"{reason} ({code})" if reason else code
+
+
+def _facilitator_urls(settings: Settings) -> list[str]:
+    return list(dict.fromkeys(u for u in (settings.facilitator_url, *settings.facilitator_fallback_urls) if u))
+
+
+async def _post(url: str, body: dict[str, Any]) -> dict[str, Any] | None:
+    """One facilitator call. None when that facilitator is unreachable or broken."""
     try:
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+            resp = await client.post(url, json=body)
         data = resp.json()
-    except ValueError:
-        data = {}
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("x402 facilitator %s unreachable: %s", url, exc)
+        return None
     if resp.status_code >= 500 or not isinstance(data, dict) or not data:
-        raise PaymentRequired(f"The x402 facilitator is unavailable (HTTP {resp.status_code}). Try again shortly.")
+        log.warning("x402 facilitator %s answered HTTP %s", url, resp.status_code)
+        return None
     return data
+
+
+async def _facilitator(settings: Settings, path: str, payload: dict[str, Any], requirements: dict[str, Any]) -> dict[str, Any]:
+    """Ask the facilitators in order. Move on when one is down, or cannot send a settlement."""
+    body = {"x402Version": X402_VERSION, "paymentPayload": payload, "paymentRequirements": requirements}
+    answer: dict[str, Any] | None = None
+    for base in _facilitator_urls(settings):
+        data = await _post(f"{base}/{path}", body)
+        if data is None:
+            continue
+        answer = data
+        failed_here = (
+            path == "settle"
+            and not data.get("success")
+            and data.get("errorReason") in _FACILITATOR_SIDE
+            and not data.get("transaction")
+        )
+        if not failed_here:
+            return data
+        log.warning("x402 facilitator %s could not settle: %s %s", base, data.get("errorReason"),
+                    str(data.get("errorMessage") or "")[:300])
+    if answer is None:
+        raise PaymentRequired("The x402 facilitator is unavailable. Try again shortly.")
+    return answer
 
 
 def _claim_path(settings: Settings, nonce: str):
@@ -219,7 +274,8 @@ async def settle(settings: Settings, pending: PendingPayment, *, ens_name: str) 
     if not result.get("success"):
         await release(settings, pending.nonce)
         reason = result.get("errorReason") or "settlement failed"
-        raise PaymentRequired(f"Payment could not be settled: {reason}.")
+        log.warning("x402 settle failed for nonce %s: %s %s", pending.nonce, reason, str(result.get("errorMessage") or "")[:300])
+        raise PaymentRequired(f"Payment could not be settled: {explain(reason)}.")
     units = int(pending.requirements["amount"])
     record = {
         "protocol": "x402",

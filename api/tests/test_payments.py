@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import httpx
+
 from app.payments import (
     HEADER_REQUIRED,
     HEADER_RESPONSE,
@@ -177,6 +179,65 @@ class PaidRunTests(unittest.TestCase):
         with self._facilitator(), mock.patch("app.runner.run_service", mock.AsyncMock(side_effect=RuntimeError("boom"))):
             self.assertEqual(self._run(header).status_code, 422)
         self.assertEqual(self.calls, ["verify"])
+
+
+PRIMARY = "https://facilitator.test"
+FALLBACK = "https://fallback.test"
+# What x402.org answered on Dec 3, 2026: its only Base Sepolia wallet was out of gas, so verify
+# passed but settle failed before anything was sent on chain.
+OUT_OF_GAS = {"success": False, "errorReason": "invalid_exact_evm_transaction_failed", "transaction": "",
+              "network": "eip155:84532", "payer": PAYER,
+              "errorMessage": "insufficient funds for gas * price + value: have 110000000000 want 590000000000"}
+SETTLED = {"success": True, "payer": PAYER, "transaction": TX, "network": "eip155:84532"}
+
+
+class FacilitatorOutageTests(unittest.TestCase):
+    """The facilitators are mocked at the HTTP level, so this checks the real call path."""
+
+    setUp, tearDown = PaidRunTests.setUp, PaidRunTests.tearDown
+    _required, _run = PaidRunTests._required, PaidRunTests._run
+
+    def _http(self, settle: dict[str, dict | int], verify: dict[str, int] | None = None):
+        async def post(client, url, json=None, **_):
+            base, path = url.rsplit("/", 1)
+            self.calls.append(f"{base} {path}")
+            answer = (verify or {}).get(base) if path == "verify" else settle.get(base)
+            if isinstance(answer, int):
+                return httpx.Response(answer, text="unavailable", request=httpx.Request("POST", url))
+            body = answer or {"isValid": True, "payer": PAYER}
+            return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+        return mock.patch("httpx.AsyncClient.post", post)
+
+    def _paid(self, fallbacks: str, settle: dict, verify: dict | None = None):
+        header = encode_header(signed_payload(self._required()["accepts"][0]))
+        with mock.patch.dict(os.environ, {"FACILITATOR_FALLBACK_URLS": fallbacks}), self._http(settle, verify):
+            return self._run(header)
+
+    def test_settles_through_the_fallback_when_the_facilitator_cannot_send(self) -> None:
+        res = self._paid(FALLBACK, {PRIMARY: OUT_OF_GAS, FALLBACK: SETTLED})
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["report"]["payment"]["tx"], TX)
+        self.assertEqual(self.calls, [f"{PRIMARY} verify", f"{PRIMARY} settle", f"{FALLBACK} settle"])
+
+    def test_explains_the_failure_when_no_facilitator_can_settle(self) -> None:
+        res = self._paid("", {PRIMARY: OUT_OF_GAS})
+        self.assertEqual(res.status_code, 402)
+        detail = res.json()["detail"]
+        self.assertIn("could not send the USDC transfer", detail)
+        self.assertIn("invalid_exact_evm_transaction_failed", detail)
+
+    def test_payer_problems_do_not_try_another_facilitator(self) -> None:
+        broke = {**OUT_OF_GAS, "errorReason": "invalid_exact_evm_insufficient_balance", "errorMessage": ""}
+        res = self._paid(FALLBACK, {PRIMARY: broke, FALLBACK: SETTLED})
+        self.assertEqual(res.status_code, 402)
+        self.assertIn("not have enough USDC", res.json()["detail"])
+        self.assertEqual(self.calls, [f"{PRIMARY} verify", f"{PRIMARY} settle"])
+
+    def test_uses_the_fallback_when_the_facilitator_is_down(self) -> None:
+        res = self._paid(FALLBACK, {PRIMARY: 503, FALLBACK: SETTLED}, verify={PRIMARY: 503})
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(self.calls, [f"{PRIMARY} verify", f"{FALLBACK} verify", f"{PRIMARY} settle", f"{FALLBACK} settle"])
 
 
 if __name__ == "__main__":
