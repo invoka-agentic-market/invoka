@@ -133,8 +133,11 @@ Open http://localhost:3000. Before the records are on ENS, the app shows the rec
 1. Set `PAYEE_ADDRESS` in `api/.env` (receives USDC) and `BUYER_AGENT_ADDRESS` (the buyer agent's public address).
    Restart the API and run `pnpm publish-records` in `ens/`: that publishes prices, payment records and `addr` records,
    and the buyer agent's own name `concierge.<parent>`. Without `PAYEE_ADDRESS`, runs are free.
-2. In `web/.env`: `SESSION_SECRET` (long random string) and `AGENT_PRIVATE_KEY` (the buyer agent's key; server-side only).
-   `AGENT_MAX_PER_RUN` caps each payment (default 2.00 USDC).
+2. The buyer agent is its own service. In `ens/.env`: `AGENT_PRIVATE_KEY` (the agent's key, kept only there),
+   `AGENT_MAX_PER_RUN` (cap per payment, default 2.00 USDC) and `CONCIERGE_SECRET` (long random string). Start it with
+   `pnpm concierge` in `ens/` (listens on 127.0.0.1:8020).
+   In `web/.env`: `SESSION_SECRET` (long random string) and the same `CONCIERGE_SECRET`. The web app holds no key;
+   it asks the agent to run a service and the agent pays.
 3. Fund the buyer agent's address with Base Sepolia USDC from https://faucet.circle.com. It needs no ETH: the facilitator pays gas.
 4. In the app: **Connect wallet** and **Sign in** (a signed message, no gas). This only identifies you;
    **My analyses** lists every run done for your address.
