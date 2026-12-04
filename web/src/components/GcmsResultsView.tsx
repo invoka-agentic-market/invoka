@@ -64,13 +64,18 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
     });
   }, [activeTableSample, tableSampleIdx, libraryMatches]);
 
+  // Peak table in retention-time order, as GC-MS software lists it.
   const top50Display = useMemo(
-    () =>
-      [...fullQuantReport]
-        .sort((a, b) => b.area_percent - a.area_percent)
-        .slice(0, 50),
+    () => [...fullQuantReport].sort((a, b) => a.rt_minutes - b.rt_minutes),
     [fullQuantReport]
   );
+  const peakNames = useMemo(
+    () => new Map(libraryMatches.filter((m) => m.match_name && m.match_name !== "Unknown").map((m) => [m.peak_number, m.match_name])),
+    [libraryMatches]
+  );
+  const hasPeakShape = fullQuantReport.some((p) => p.peak_type !== undefined);
+  const primary = samples[0];
+  const skipped = (primary?.scan_selection?.groups ?? []).filter((g) => !g.used);
 
   const alignmentPlotData = useMemo<Data[]>(() => {
     if (alignmentData.length <= 1) return [];
@@ -119,27 +124,14 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
   };
 
   const handleDownloadCsv = () => {
-    const headers = hasMonaMatches
-      ? [
-          "peak_number",
-          "rt_minutes",
-          "peak_area",
-          "area_percent",
-          "match_name",
-          "similarity_score",
-        ]
-      : ["peak_number", "rt_minutes", "peak_area", "area_percent"];
-
-    const rows = fullQuantReport.map((r) => {
-      const base = [r.peak_number, r.rt_minutes, r.peak_area, r.area_percent];
-      if (hasMonaMatches) {
-        base.push(
-          `"${String(r.match_name).replace(/"/g, '""')}"` as unknown as number,
-          (r.similarity_score ?? "") as unknown as number
-        );
-      }
-      return base;
-    });
+    const headers = [
+      "peak_number", "rt_minutes", "peak_type", "width_minutes", "peak_height", "peak_area", "area_percent", "signal_to_noise",
+      ...(hasMonaMatches ? ["match_name", "similarity_score"] : []),
+    ];
+    const rows = top50Display.map((r) => [
+      r.peak_number, r.rt_minutes, r.peak_type ?? "", r.width_minutes ?? "", r.peak_height ?? "", r.peak_area, r.area_percent, r.signal_to_noise ?? "",
+      ...(hasMonaMatches ? [`"${String(r.match_name).replace(/"/g, '""')}"`, r.similarity_score ?? ""] : []),
+    ]);
     const csv = [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -243,10 +235,20 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
         <h3 className="text-lg font-semibold text-gray-200">
           Chromatogram Plots
         </h3>
+        {primary?.scan_selection && skipped.length > 0 && (
+          <p className="text-xs text-gray-400">
+            Chromatogram of <span className="text-gray-200">{primary.scan_selection.used_group}</span> (
+            {primary.scan_selection.used_scans.toLocaleString()} of {primary.scan_selection.file_scans.toLocaleString()} scans,{" "}
+            {primary.scan_selection.groups.find((g) => g.used)?.signal_percent ?? "—"}% of the signal). Left out:{" "}
+            {skipped.map((g) => `${g.group}${g.targeted ? " (targeted)" : ""}`).join(", ")}. GC-MS software plots one scan
+            function at a time; mixing them gives a saw-tooth trace.
+          </p>
+        )}
         <ChromatogramPlot
           samples={samples}
           chromatogramsBeforeAlignment={chromBefore}
           chromatogramsAfterAlignment={chromAfter}
+          peakNames={peakNames}
         />
       </section>
 
@@ -270,9 +272,9 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold text-gray-200">
-            Top 50 Peaks (by Area %)
+            Peak table
             <span className="text-sm font-normal text-gray-400 ml-2">
-              ({fullQuantReport.length} total detected)
+              ({fullQuantReport.length} peaks, by retention time)
             </span>
           </h3>
           {samples.length > 1 && (
@@ -295,10 +297,14 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
             <table className="min-w-full text-sm text-left text-gray-300">
               <thead className="text-xs text-gray-400 uppercase bg-gray-800 sticky top-0">
                 <tr>
-                  <th className="px-5 py-3">Peak #</th>
-                  <th className="px-5 py-3">RT (min)</th>
-                  <th className="px-5 py-3">Peak Area</th>
-                  <th className="px-5 py-3">Area %</th>
+                  <th className="px-4 py-3">Peak</th>
+                  <th className="px-4 py-3">RT (min)</th>
+                  {hasPeakShape && <th className="px-4 py-3" title="B = on the baseline, V = valley shared with a neighbour">Type</th>}
+                  {hasPeakShape && <th className="px-4 py-3" title="Width at half height">Width (min)</th>}
+                  {hasPeakShape && <th className="px-4 py-3">Height</th>}
+                  <th className="px-4 py-3">Area</th>
+                  <th className="px-4 py-3">Area %</th>
+                  {hasPeakShape && <th className="px-4 py-3">S/N</th>}
                   {hasMonaMatches && (
                     <>
                       <th className="px-5 py-3">Putative ID (MoNA)</th>
@@ -313,12 +319,16 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
                     key={peak.peak_number}
                     className="border-b border-gray-800 hover:bg-gray-800/70 transition-colors"
                   >
-                    <td className="px-5 py-3 font-medium text-white">
+                    <td className="px-4 py-3 font-medium text-white">
                       {peak.peak_number}
                     </td>
-                    <td className="px-5 py-3">{peak.rt_minutes.toFixed(3)}</td>
-                    <td className="px-5 py-3">{peak.peak_area.toLocaleString()}</td>
-                    <td className="px-5 py-3">{peak.area_percent.toFixed(2)}%</td>
+                    <td className="px-4 py-3">{peak.rt_minutes.toFixed(3)}</td>
+                    {hasPeakShape && <td className="px-4 py-3 font-mono text-xs">{peak.peak_type ?? "—"}</td>}
+                    {hasPeakShape && <td className="px-4 py-3">{peak.width_minutes != null ? peak.width_minutes.toFixed(3) : "—"}</td>}
+                    {hasPeakShape && <td className="px-4 py-3">{peak.peak_height != null ? peak.peak_height.toExponential(2) : "—"}</td>}
+                    <td className="px-4 py-3">{peak.peak_area.toExponential(3)}</td>
+                    <td className="px-4 py-3">{peak.area_percent.toFixed(2)}%</td>
+                    {hasPeakShape && <td className="px-4 py-3">{peak.signal_to_noise != null ? peak.signal_to_noise.toFixed(0) : "—"}</td>}
                     {hasMonaMatches && (
                       <>
                         <td className="px-5 py-3 font-medium text-cyan-400">

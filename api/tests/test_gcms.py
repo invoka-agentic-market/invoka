@@ -11,6 +11,8 @@ import zlib
 from pathlib import Path
 
 import httpx
+from typing import Any
+
 import numpy as np
 
 from app.config import Settings
@@ -21,6 +23,7 @@ from app.gcms import (
     read_mzml_scans_by_index,
     read_mzml_tic,
     savitzky_golay,
+    smoothing_half_window,
 )
 from app.mona import identify_top_peaks
 
@@ -42,6 +45,10 @@ def _write_synthetic_mzml(
     compress: bool = True,
     include_header_tic: bool = True,
     gzip_file: bool = False,
+    scan_ids: list[str] | None = None,
+    scan_scale: list[float] | None = None,
+    precursor_scans: set[int] | None = None,
+    baseline: Any = None,
 ) -> None:
     """Create a synthetic mzML file with Gaussian chromatographic peaks and mass spectra."""
     lines = [
@@ -57,7 +64,7 @@ def _write_synthetic_mzml(
     for idx, rt_sec in enumerate(rt_seconds):
         # Baseline + sum of Gaussian peaks
         scan_mzs: list[float] = [50.0]
-        scan_ints: list[float] = [10.0]
+        scan_ints: list[float] = [10.0 + (float(baseline(rt_sec)) if baseline else 0.0)]
 
         for center_sec, sigma_sec, height, fragments in peak_specs:
             amp = height * float(np.exp(-0.5 * ((rt_sec - center_sec) / sigma_sec) ** 2))
@@ -67,14 +74,15 @@ def _write_synthetic_mzml(
                     scan_ints.append(amp * rel)
 
         mz_arr = np.asarray(scan_mzs, dtype=np.float64)
-        int_arr = np.asarray(scan_ints, dtype=np.float64)
+        int_arr = np.asarray(scan_ints, dtype=np.float64) * (scan_scale[idx] if scan_scale else 1.0)
         tic_val = float(np.sum(int_arr))
 
         rt_val = rt_sec / 60.0 if rt_in_minutes else rt_sec
         unit_acc = "UO:0000031" if rt_in_minutes else "UO:0000010"
         unit_name = "minute" if rt_in_minutes else "second"
 
-        lines.append(f'      <spectrum index="{idx}" id="scan={idx + 1}" defaultArrayLength="{mz_arr.size}">')
+        scan_id = scan_ids[idx] if scan_ids else f"scan={idx + 1}"
+        lines.append(f'      <spectrum index="{idx}" id="{scan_id}" defaultArrayLength="{mz_arr.size}">')
         if include_header_tic:
             lines.append(f'        <cvParam accession="MS:1000285" name="total ion current" value="{tic_val:.4f}"/>')
         lines.append('        <scanList count="1"><scan>')
@@ -83,6 +91,10 @@ def _write_synthetic_mzml(
             f'value="{rt_val:.6f}" unitAccession="{unit_acc}" unitName="{unit_name}"/>'
         )
         lines.append('        </scan></scanList>')
+        if precursor_scans and idx in precursor_scans:
+            lines.append('        <precursorList count="1"><precursor><selectedIonList count="1"><selectedIon>')
+            lines.append('          <cvParam accession="MS:1000744" name="selected ion m/z" value="73.0"/>')
+            lines.append('        </selectedIon></selectedIonList></precursor></precursorList>')
         lines.append('        <binaryDataArrayList count="2">')
         lines.append('          <binaryDataArray>')
         lines.append(f'            <cvParam accession="{precision_acc}" name="64-bit float"/>')
@@ -273,3 +285,54 @@ class MonaClientTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChromatographyLikeSoftwareTest(unittest.TestCase):
+    def test_interleaved_scan_functions_use_the_full_scan(self) -> None:
+        """Waters-style runs interleave full scans with small targeted scans. Only the full scan
+        is chromatographed; summing both gives a saw-tooth with hundreds of fake peaks."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "interleaved.mzML"
+            rt = np.arange(0.0, 300.0, 0.5)
+            ids = [f"function={1 if i % 4 == 0 else 2} process=0 scan={i // 4 + 1}" for i in range(rt.size)]
+            scale = [1.0 if i % 4 == 0 else 0.01 for i in range(rt.size)]
+            targeted = {i for i in range(rt.size) if i % 4}
+            _write_synthetic_mzml(
+                path, rt, [(120.0, 3.0, 10000.0, [(73.0, 1.0), (147.0, 0.5)])],
+                scan_ids=ids, scan_scale=scale, precursor_scans=targeted,
+            )
+            out = analyze_gcms_files([path], noise_threshold_percent=2.5)
+            sample = out["results"]["samples"][0]
+            self.assertEqual(sample["scan_selection"]["used_group"], "function 1")
+            self.assertEqual(sample["scan_selection"]["used_scans"], 150)
+            self.assertEqual(sample["scan_selection"]["file_scans"], 600)
+            self.assertEqual(len(sample["quantitative_report"]), 1)
+            self.assertAlmostEqual(sample["quantitative_report"][0]["rt_minutes"], 2.0, delta=0.02)
+
+    def test_peak_on_a_rising_baseline_is_measured_above_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "drift.mzML"
+            rt = np.arange(0.0, 600.0, 0.5)
+            height, sigma = 5000.0, 3.0
+            _write_synthetic_mzml(
+                path, rt, [(300.0, sigma, height, [(73.0, 1.0)])], baseline=lambda t: 2000.0 + 4.0 * t,
+            )
+            out = analyze_gcms_files([path], noise_threshold_percent=2.5)
+            sample = out["results"]["samples"][0]
+            self.assertEqual(len(sample["quantitative_report"]), 1)
+            peak = sample["integrated_peaks_details"][0]
+            self.assertEqual(peak["peak_type"], "BB")
+            self.assertAlmostEqual(peak["peak_height"], height, delta=0.05 * height)
+            expected_area = height * sigma * np.sqrt(2 * np.pi)
+            self.assertAlmostEqual(peak["peak_area"], expected_area, delta=0.1 * expected_area)
+            fwhm = 2 * np.sqrt(2 * np.log(2)) * sigma / 60.0
+            self.assertAlmostEqual(peak["width_half_height_min"], fwhm, delta=0.15 * fwhm)
+            # The spectrum loses the baseline ion (m/z 50) to background subtraction.
+            mzs = [round(p["mz"]) for p in sample["top_spectra_data"][0]["spectrum_data"]]
+            self.assertIn(73, mzs)
+            self.assertNotIn(50, mzs)
+
+    def test_sparse_scans_are_not_over_smoothed(self) -> None:
+        rt = np.arange(0.0, 600.0, 3.2)
+        self.assertEqual(smoothing_half_window(rt), 1)
+        self.assertEqual(smoothing_half_window(np.arange(0.0, 60.0, 0.05)), 5)

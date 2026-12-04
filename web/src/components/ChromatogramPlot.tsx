@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import type { Data, Layout } from "plotly.js";
+import type { Annotations, Data, Layout } from "plotly.js";
 import { PlotlyChart } from "./PlotlyChart";
 import type {
   ChromatogramPoint,
@@ -13,9 +13,11 @@ interface ChromatogramPlotProps {
   samples: SampleAnalysis[];
   chromatogramsBeforeAlignment: MultiChromatogramEntry[];
   chromatogramsAfterAlignment: MultiChromatogramEntry[];
+  /** Library names by peak number, for the first sample. */
+  peakNames?: Map<number, string>;
 }
 
-type MultiViewMode = "aligned" | "unaligned" | "difference" | "peaks";
+type MultiViewMode = "stacked" | "aligned" | "unaligned" | "difference" | "peaks";
 
 const TRACE_COLORS = [
   "#2563eb",
@@ -51,15 +53,47 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
   samples,
   chromatogramsBeforeAlignment,
   chromatogramsAfterAlignment,
+  peakNames,
 }) => {
   const isMultiFile = samples.length > 1;
-  const [multiMode, setMultiMode] = useState<MultiViewMode>("aligned");
+  const [multiMode, setMultiMode] = useState<MultiViewMode>("stacked");
   const [selectedSampleIdx, setSelectedSampleIdx] = useState<number>(0);
   const [showRawOverlay, setShowRawOverlay] = useState<boolean>(false);
 
   const activeSample = samples[selectedSampleIdx] ?? samples[0];
 
   const { plotData, layout } = useMemo(() => {
+    // --- Stacked: one trace per sample, offset vertically (like a multi-detector report) ---
+    if (isMultiFile && multiMode === "stacked") {
+      const step = Math.max(...samples.map((s) => Math.max(...s.aligned_chromatogram_data.map((p) => p.intensity), 0))) * 0.75 || 1;
+      const traces: Data[] = samples.map((sample, idx) => {
+        const offset = (samples.length - 1 - idx) * step;
+        return {
+          x: sample.aligned_chromatogram_data.map((p) => p.rt_min),
+          y: sample.aligned_chromatogram_data.map((p) => p.intensity + offset),
+          type: "scatter",
+          mode: "lines",
+          name: sample.filename,
+          line: { color: TRACE_COLORS[idx % TRACE_COLORS.length], width: 1.2 },
+          customdata: sample.aligned_chromatogram_data.map((p) => p.intensity),
+          hovertemplate: `<b>${sample.filename}</b><br>%{x:.3f} min · %{customdata:.4s}<extra></extra>`,
+        };
+      });
+      const plotLayout: Partial<Layout> = {
+        title: { text: "Stacked chromatograms (aligned)", x: 0.01, xanchor: "left", font: { size: 13 } },
+        xaxis: { title: { text: "Time (min)" }, showgrid: false, ticks: "outside", showline: true, linecolor: "#111827" },
+        yaxis: { showticklabels: false, showgrid: false, zeroline: false },
+        showlegend: true,
+        legend: { orientation: "h", y: 1.1, x: 1, xanchor: "right" },
+        paper_bgcolor: "white",
+        plot_bgcolor: "white",
+        margin: { l: 20, r: 15, t: 45, b: 45 },
+        hovermode: "closest",
+        dragmode: "zoom",
+      };
+      return { plotData: traces, layout: plotLayout };
+    }
+
     // --- Multi-file comparison views ---
     if (isMultiFile && (multiMode === "aligned" || multiMode === "unaligned")) {
       const series =
@@ -173,47 +207,46 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
       return { plotData: traces, layout: plotLayout };
     }
 
-    // --- Single-sample peak integration view ---
+    // --- Single-sample view, drawn like GC-MS data-analysis software ---
     if (!activeSample || activeSample.smoothed_chromatogram_data.length === 0) {
       return { plotData: [] as Data[], layout: {} as Partial<Layout> };
     }
 
-    const smoothed = activeSample.smoothed_chromatogram_data;
+    const trace = activeSample.smoothed_chromatogram_data;
     const raw = activeSample.raw_chromatogram_data;
-    const integratedPeaks = activeSample.integrated_peaks_details;
-    const quantReport = activeSample.quantitative_report;
-    const maxInt = Math.max(
-      ...smoothed.map((p) => p.intensity),
-      ...(showRawOverlay ? raw.map((p) => p.intensity) : [0]),
-      0
-    );
+    const baseline = activeSample.baseline_chromatogram_data ?? [];
+    const peaks = activeSample.integrated_peaks_details;
+    const areaPct = new Map(activeSample.quantitative_report.map((q) => [q.peak_number, q.area_percent]));
+    const names = selectedSampleIdx === 0 ? peakNames : undefined;
+    const traceMax = Math.max(...trace.map((p) => p.intensity), ...(showRawOverlay ? raw.map((p) => p.intensity) : [0]), 0);
+    const traceMin = Math.min(...trace.map((p) => p.intensity));
+    const hasBaseline = baseline.length > 0;
 
-    const peakDetailsMap = new Map(
-      integratedPeaks.map((p) => [p.peak_number, p])
-    );
-    const top50 = [...quantReport]
-      .sort((a, b) => b.area_percent - a.area_percent)
-      .slice(0, 50);
+    const traces: Data[] = [];
 
-    const peakAreaTraces: Data[] = integratedPeaks.map((peak) => {
-      const points = smoothed.filter(
-        (p) => p.rt_min >= peak.rt_start_min && p.rt_min <= peak.rt_end_min
+    // Integrated area of each peak, between its integration baseline and the signal.
+    for (const peak of peaks) {
+      const inside = trace.filter((p) => p.rt_min >= peak.rt_start_min && p.rt_min <= peak.rt_end_min);
+      if (inside.length < 2) continue;
+      const b0 = peak.baseline_start ?? 0;
+      const b1 = peak.baseline_end ?? 0;
+      const span = peak.rt_end_min - peak.rt_start_min || 1;
+      const base = inside.map((p) => b0 + ((p.rt_min - peak.rt_start_min) / span) * (b1 - b0));
+      traces.push(
+        { x: inside.map((p) => p.rt_min), y: base, type: "scatter", mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
+        {
+          x: inside.map((p) => p.rt_min),
+          y: inside.map((p) => p.intensity),
+          type: "scatter",
+          mode: "lines",
+          fill: "tonexty",
+          fillcolor: "rgba(37, 99, 235, 0.16)",
+          line: { width: 0 },
+          hoverinfo: "skip",
+          showlegend: false,
+        },
       );
-      return {
-        x: points.map((p) => p.rt_min),
-        y: points.map((p) => p.intensity),
-        type: "scatter",
-        mode: "lines",
-        fill: "tozeroy",
-        fillcolor: "rgba(59, 130, 246, 0.28)",
-        line: { width: 0 },
-        name: `Peak #${peak.peak_number}`,
-        hoverinfo: "skip",
-        showlegend: false,
-      };
-    });
-
-    const traces: Data[] = [...peakAreaTraces];
+    }
 
     if (showRawOverlay && raw.length > 0) {
       traces.push({
@@ -222,61 +255,104 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
         type: "scatter",
         mode: "lines",
         name: "Raw TIC",
-        line: { color: "#9ca3af", width: 1.2 },
-        opacity: 0.75,
-        hovertemplate: "Raw RT: %{x:.3f} min<br>Int: %{y:.0f}<extra></extra>",
+        line: { color: "#9ca3af", width: 1 },
+        hovertemplate: "Raw · %{x:.3f} min<br>%{y:.4s}<extra></extra>",
+      });
+    }
+
+    if (hasBaseline) {
+      traces.push({
+        x: baseline.map((p) => p.rt_min),
+        y: baseline.map((p) => p.intensity),
+        type: "scatter",
+        mode: "lines",
+        name: "Baseline",
+        line: { color: "#9ca3af", width: 1, dash: "dot" },
+        hoverinfo: "skip",
       });
     }
 
     traces.push({
-      x: smoothed.map((p) => p.rt_min),
-      y: smoothed.map((p) => p.intensity),
+      x: trace.map((p) => p.rt_min),
+      y: trace.map((p) => p.intensity),
       type: "scatter",
       mode: "lines",
-      name: "Smoothed TIC",
-      line: { color: "#2563eb", width: 2 },
-      hovertemplate: "RT: %{x:.3f} min<br>Intensity: %{y:.0f}<extra></extra>",
+      name: "TIC",
+      line: { color: "#111827", width: 1.2 },
+      hovertemplate: "%{x:.3f} min<br>%{y:.4s}<extra></extra>",
     });
 
-    if (top50.length > 0) {
-      traces.push({
-        x: top50.map((p) => p.rt_minutes),
-        y: top50.map((p) => peakDetailsMap.get(p.peak_number)?.peak_height ?? 0),
-        text: top50.map((p) => `#${p.peak_number}`),
-        type: "scatter",
-        mode: "text+markers",
-        name: "Top Peaks",
-        textposition: "top center",
-        textfont: { family: "Arial, sans-serif", size: 10, color: "#b91c1c" },
-        marker: {
-          symbol: "circle",
-          color: "crimson",
-          size: 8,
-          line: { color: "white", width: 1.5 },
-        },
-        hovertemplate: "<b>Peak %{text}</b><br>RT: %{x:.3f} min<extra></extra>",
-      });
+    // Integration baseline of each peak (red), with ticks where the integration starts and ends.
+    if (hasBaseline && peaks.some((p) => p.baseline_start !== undefined)) {
+      const xs: (number | null)[] = [];
+      const ys: (number | null)[] = [];
+      const tick = (traceMax - traceMin) * 0.025;
+      for (const p of peaks) {
+        const b0 = p.baseline_start ?? 0;
+        const b1 = p.baseline_end ?? 0;
+        xs.push(p.rt_start_min, p.rt_start_min, p.rt_end_min, p.rt_end_min, null);
+        ys.push(b0 + tick, b0, b1, b1 + tick, null);
+      }
+      traces.push({ x: xs, y: ys, type: "scatter", mode: "lines", name: "Integration", line: { color: "#dc2626", width: 1 }, hoverinfo: "skip" });
     }
 
+    // Apex markers carry the hover details.
+    traces.push({
+      x: peaks.map((p) => p.rt_apex_min),
+      y: peaks.map((p) => p.apex_intensity ?? p.peak_height),
+      type: "scatter",
+      mode: "markers",
+      name: "Peaks",
+      marker: { size: 5, color: "#dc2626" },
+      customdata: peaks.map((p) => [
+        p.peak_number,
+        names?.get(p.peak_number) ?? "—",
+        areaPct.get(p.peak_number) ?? 0,
+        p.peak_type ?? "",
+        p.signal_to_noise != null ? p.signal_to_noise.toFixed(0) : "—",
+      ]),
+      hovertemplate:
+        "<b>Peak %{customdata[0]}</b> · %{x:.3f} min<br>%{customdata[1]}<br>Area %{customdata[2]:.2f}% · %{customdata[3]} · S/N %{customdata[4]}<extra></extra>",
+      showlegend: false,
+    });
+
+    // Vertical labels at the apex: the library name when there is a match, else the RT.
+    const labelled = [...peaks]
+      .sort((a, b) => (areaPct.get(b.peak_number) ?? 0) - (areaPct.get(a.peak_number) ?? 0))
+      .slice(0, 25);
+    const shorten = (t: string) => (t.length > 28 ? `${t.slice(0, 27)}…` : t);
+    const annotations: Partial<Annotations>[] = labelled.map((p) => ({
+      x: p.rt_apex_min,
+      y: p.apex_intensity ?? p.peak_height,
+      text: shorten(names?.get(p.peak_number) ?? p.rt_apex_min.toFixed(2)),
+      textangle: "-90",
+      showarrow: false,
+      xanchor: "center",
+      yanchor: "bottom",
+      yshift: 4,
+      font: { family: "Arial, sans-serif", size: 10, color: "#111827" },
+    }));
+    const labelRoom = names && names.size > 0 ? 1.45 : 1.18;
+
     const plotLayout: Partial<Layout> = {
-      title: { text: `Chromatogram & Integrated Peaks — ${activeSample.filename}` },
-      xaxis: {
-        title: { text: "Retention Time (minutes)" },
-        showgrid: true,
-        gridcolor: "#e5e7eb",
-        zeroline: false,
-      },
+      title: { text: `TIC: ${activeSample.filename}`, x: 0.01, xanchor: "left", font: { size: 13 } },
+      xaxis: { title: { text: "Time (min)" }, showgrid: false, zeroline: false, ticks: "outside", showline: true, linecolor: "#111827", mirror: false },
       yaxis: {
-        title: { text: "Intensity" },
-        range: [0, maxInt > 0 ? maxInt * 1.12 : 1],
-        showgrid: true,
-        gridcolor: "#e5e7eb",
+        title: { text: "Abundance" },
+        range: [Math.max(0, traceMin - (traceMax - traceMin) * 0.04), traceMax > 0 ? traceMax * labelRoom : 1],
+        showgrid: false,
+        ticks: "outside",
+        showline: true,
+        linecolor: "#111827",
+        tickformat: "~s",
+        exponentformat: "SI",
       },
+      annotations,
       showlegend: true,
-      legend: { orientation: "h", y: 1.12, x: 0 },
+      legend: { orientation: "h", y: 1.08, x: 1, xanchor: "right", font: { size: 10 } },
       paper_bgcolor: "white",
       plot_bgcolor: "white",
-      margin: { l: 65, r: 20, t: 55, b: 50 },
+      margin: { l: 60, r: 15, t: 40, b: 45 },
       hovermode: "closest",
       dragmode: "zoom",
     };
@@ -290,6 +366,8 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
     samples,
     activeSample,
     showRawOverlay,
+    selectedSampleIdx,
+    peakNames,
   ]);
 
   return (
@@ -299,6 +377,7 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
           <div className="flex flex-wrap gap-1.5 bg-gray-900 border border-gray-700 rounded-lg p-1">
             {(
               [
+                ["stacked", "Stacked"],
                 ["aligned", "Aligned Overlay"],
                 ["unaligned", "Before Alignment"],
                 ["difference", "Difference (S2 − S1)"],
@@ -321,7 +400,7 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
           </div>
         ) : (
           <div className="text-xs text-gray-400">
-            Showing smoothed TIC, integrated peak areas, and top 50 apex markers.
+            Total ion chromatogram with the fitted baseline and each peak's integration. Labels show the library match, or the retention time.
           </div>
         )}
 
@@ -347,7 +426,7 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
                 onChange={(e) => setShowRawOverlay(e.target.checked)}
                 className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900 text-blue-600"
               />
-              Show Raw TIC overlay
+              Show raw TIC
             </label>
           </div>
         )}
