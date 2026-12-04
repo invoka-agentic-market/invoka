@@ -27,6 +27,16 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 | `gcms-identify.invoka.eth` | Peaks + compound identification against the MoNA spectral library | 1 | 1.00 USDC |
 | `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 | 1.00 USDC |
 
+### How a GC-MS run is processed
+
+The steps follow what GC-MS data-analysis software does ([api/app/gcms.py](api/app/gcms.py)):
+
+1. **One scan function.** Some instruments interleave full scans with small targeted scans (Waters "functions", Thermo filters). The chromatogram uses the full scan, or the strongest function when every scan is targeted. Summing them all gives a saw-tooth trace with hundreds of false peaks. The report says which function was used and what was left out.
+2. **Light smoothing.** The Savitzky-Golay window covers about 2 s on each side of each point. Runs with one scan every 3 s are not smoothed, so their peaks keep their shape.
+3. **Baseline.** A morphological opening over 60 s follows column bleed and drift under the peaks.
+4. **Peaks.** A peak must rise above the baseline by at least 5 × the noise (S/N ≥ 5) and by the noise-threshold % of the tallest peak. Its integration ends on the baseline (B) or in a valley shared with a neighbour (V). The table gives type (BB, BV, VV…), width at half height, height and area above the baseline, area % and S/N. Apex times are refined with a parabola through the top three scans.
+5. **Spectra.** Each peak's spectrum is its apex scan minus the scans where its integration starts and ends, which removes bleed and background ions. It is binned to nominal mass, then matched against MoNA for `gcms-identify`.
+
 
 ## Sponsor integrations: Uniswap
 

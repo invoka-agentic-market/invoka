@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import gzip
 import logging
+import re
 import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import dataclass
@@ -26,6 +27,10 @@ _CV_SCAN_START_TIME = "MS:1000016"
 _CV_TOTAL_ION_CURRENT = "MS:1000285"
 _CV_MZ_ARRAY = "MS:1000514"
 _CV_INTENSITY_ARRAY = "MS:1000515"
+_CV_MS_LEVEL = "MS:1000511"
+_CV_FILTER_STRING = "MS:1000512"
+_CV_PRESET_SCAN_CONFIGURATION = "MS:1000616"
+_CV_SELECTED_ION_MZ = "MS:1000744"
 _CV_32_INT = "MS:1000519"
 _CV_32_FLOAT = "MS:1000521"
 _CV_64_INT = "MS:1000522"
@@ -62,6 +67,29 @@ class Peak:
     rt_end: float
     peak_height: float
     peak_area: float
+    # Height and area are measured above the fitted baseline. The fields below describe the
+    # integration the way GC-MS software reports it.
+    apex_index: int = 0
+    start_index: int = 0
+    end_index: int = 0
+    peak_type: str = "BB"  # B = ends on the baseline, V = ends in a valley shared with a neighbour
+    width_half_height: float = 0.0  # seconds
+    signal_to_noise: float = 0.0
+    baseline_start: float = 0.0  # baseline level (TIC units) at the integration start
+    baseline_end: float = 0.0
+
+
+@dataclass
+class ScanTrace:
+    """The chromatogram of one scan function of a run, plus what was left out."""
+
+    rt: np.ndarray  # seconds, sorted
+    tic: np.ndarray
+    tis: np.ndarray  # 1-Da total ion spectrum of the used scans (empty unless requested)
+    scan_index: np.ndarray  # 0-based position of each used scan in the file
+    used_group: str
+    groups: list[dict[str, Any]]
+    file_scans: int
 
 
 def _local_name(tag: str) -> str:
@@ -116,13 +144,25 @@ def _decode_binary_array(elem: ET.Element) -> tuple[str | None, np.ndarray]:
     return array_kind, arr
 
 
-def _extract_scan_rt_and_tic(spectrum_elem: ET.Element) -> tuple[float, float | None]:
-    """Extract retention time (seconds) and optional TIC from a <spectrum> element."""
+def _extract_scan_header(spectrum_elem: ET.Element) -> tuple[float, float | None, str, bool]:
+    """Retention time (s), header TIC, scan group and whether the scan has a precursor.
+
+    The group tells interleaved acquisitions apart: Waters functions ("function=2" in the id),
+    Thermo filter strings, preset scan configurations, else the MS level.
+    """
     rt_seconds: float | None = None
     tic_value: float | None = None
+    ms_level: str | None = None
+    preset: str | None = None
+    filter_string: str | None = None
+    has_precursor = False
 
     for elem in spectrum_elem.iter():
-        if _local_name(elem.tag) != "cvParam":
+        name = _local_name(elem.tag)
+        if name == "precursor":
+            has_precursor = True
+            continue
+        if name != "cvParam":
             continue
         acc = elem.attrib.get("accession", "")
         if acc == _CV_SCAN_START_TIME and rt_seconds is None:
@@ -137,8 +177,32 @@ def _extract_scan_rt_and_tic(spectrum_elem: ET.Element) -> tuple[float, float | 
                 rt_seconds = raw_val
         elif acc == _CV_TOTAL_ION_CURRENT and tic_value is None:
             tic_value = float(elem.attrib["value"])
+        elif acc == _CV_MS_LEVEL and ms_level is None:
+            ms_level = elem.attrib.get("value")
+        elif acc == _CV_PRESET_SCAN_CONFIGURATION and preset is None:
+            preset = elem.attrib.get("value")
+        elif acc == _CV_FILTER_STRING and filter_string is None:
+            filter_string = elem.attrib.get("value")
+        elif acc == _CV_SELECTED_ION_MZ:
+            has_precursor = True
 
-    return (0.0 if rt_seconds is None else rt_seconds), tic_value
+    spectrum_id = spectrum_elem.attrib.get("id", "")
+    function = re.search(r"(?:^|\s)function=(\d+)", spectrum_id)
+    if function:
+        group = f"function {function.group(1)}"
+    elif filter_string:
+        group = filter_string.strip()
+    elif preset:
+        group = f"scan configuration {preset}"
+    else:
+        group = f"MS{ms_level or '1'}"
+    return (0.0 if rt_seconds is None else rt_seconds), tic_value, group, has_precursor
+
+
+def _extract_scan_rt_and_tic(spectrum_elem: ET.Element) -> tuple[float, float | None]:
+    """Extract retention time (seconds) and optional TIC from a <spectrum> element."""
+    rt_seconds, tic_value, _, _ = _extract_scan_header(spectrum_elem)
+    return rt_seconds, tic_value
 
 
 def _extract_scan_arrays(spectrum_elem: ET.Element) -> tuple[np.ndarray, np.ndarray]:
@@ -161,20 +225,33 @@ def _extract_scan_arrays(spectrum_elem: ET.Element) -> tuple[np.ndarray, np.ndar
     return mz_arr, int_arr
 
 
-def read_mzml_tic_and_tis(
-    file_path: Path, *, collect_tis: bool = False, max_mz_bin: int = 2000
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Stream an mzML file and return (rt_seconds, tic_intensities, 1-Da TIS array)."""
+def _choose_main_group(totals: dict[str, float], precursor: dict[str, bool]) -> str:
+    """The scan function to chromatograph: full scans (no precursor) if any, else the strongest.
+
+    GC-MS software plots the TIC of one scan function. Interleaved MS/MS or SIM scans have a
+    different scale; summing them into one trace gives a saw-tooth instead of a chromatogram.
+    """
+    full = [g for g in totals if not precursor[g]]
+    candidates = full or list(totals)
+    return max(candidates, key=lambda g: totals[g])
+
+
+def read_mzml_trace(file_path: Path, *, collect_tis: bool = False, max_mz_bin: int = 2000) -> ScanTrace:
+    """Stream an mzML file and return the TIC of its main scan function (see _choose_main_group)."""
     rt_list: list[float] = []
     tic_list: list[float] = []
-    tis_bins = np.zeros(max_mz_bin + 1, dtype=np.float64) if collect_tis else np.empty(0, dtype=np.float64)
+    group_list: list[str] = []
+    totals: dict[str, float] = {}
+    counts: dict[str, int] = {}
+    precursor: dict[str, bool] = {}
+    tis_by_group: dict[str, np.ndarray] = {}
 
     with _open_mzml(file_path) as fh:
         for _, elem in ET.iterparse(fh, events=("end",)):
             if _local_name(elem.tag) != "spectrum":
                 continue
 
-            rt_sec, header_tic = _extract_scan_rt_and_tic(elem)
+            rt_sec, header_tic, group, has_precursor = _extract_scan_header(elem)
             if collect_tis or header_tic is None:
                 mz_arr, int_arr = _extract_scan_arrays(elem)
                 scan_tic = (
@@ -186,27 +263,54 @@ def read_mzml_tic_and_tis(
                     bins = np.rint(mz_arr).astype(np.int64)
                     valid = (bins >= 0) & (bins <= max_mz_bin) & np.isfinite(int_arr) & (int_arr > 0)
                     if np.any(valid):
-                        np.add.at(tis_bins, bins[valid], int_arr[valid])
+                        tis = tis_by_group.setdefault(group, np.zeros(max_mz_bin + 1, dtype=np.float64))
+                        np.add.at(tis, bins[valid], int_arr[valid])
             else:
                 scan_tic = header_tic
 
             rt_list.append(rt_sec)
             tic_list.append(scan_tic)
+            group_list.append(group)
+            totals[group] = totals.get(group, 0.0) + (scan_tic if np.isfinite(scan_tic) else 0.0)
+            counts[group] = counts.get(group, 0) + 1
+            precursor[group] = precursor.get(group, False) or has_precursor
             elem.clear()
 
     if not rt_list:
         raise ValueError(f"No spectra found in mzML file: {file_path.name}")
 
-    rt = np.asarray(rt_list, dtype=np.float64)
-    tic = np.asarray(tic_list, dtype=np.float64)
+    main = _choose_main_group(totals, precursor)
+    keep = np.asarray([g == main for g in group_list])
+    scan_index = np.flatnonzero(keep)
+    rt = np.asarray(rt_list, dtype=np.float64)[keep]
+    tic = np.asarray(tic_list, dtype=np.float64)[keep]
 
     # Ensure scans are ordered by retention time
     if rt.size > 1 and np.any(np.diff(rt) < 0):
         order = np.argsort(rt, kind="mergesort")
-        rt = rt[order]
-        tic = tic[order]
+        rt, tic, scan_index = rt[order], tic[order], scan_index[order]
 
-    return rt, tic, tis_bins
+    grand_total = sum(totals.values()) or 1.0
+    groups = [
+        {
+            "group": g,
+            "scans": counts[g],
+            "signal_percent": round(100.0 * totals[g] / grand_total, 1),
+            "targeted": precursor[g],
+            "used": g == main,
+        }
+        for g in sorted(totals, key=lambda g: -totals[g])
+    ]
+    tis = tis_by_group.get(main, np.zeros(max_mz_bin + 1, dtype=np.float64)) if collect_tis else np.empty(0, dtype=np.float64)
+    return ScanTrace(rt=rt, tic=tic, tis=tis, scan_index=scan_index, used_group=main, groups=groups, file_scans=len(rt_list))
+
+
+def read_mzml_tic_and_tis(
+    file_path: Path, *, collect_tis: bool = False, max_mz_bin: int = 2000
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Stream an mzML file and return (rt_seconds, tic_intensities, 1-Da TIS array) of its main scan function."""
+    trace = read_mzml_trace(file_path, collect_tis=collect_tis, max_mz_bin=max_mz_bin)
+    return trace.rt, trace.tic, trace.tis
 
 
 def read_mzml_tic(file_path: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -335,76 +439,212 @@ def estimate_shift_seconds(
     return float(best_lag * bin_sec)
 
 
+def smoothing_half_window(rt_seconds: np.ndarray, target_seconds: float = 2.0, cap: int = 5) -> int:
+    """Savitzky-Golay half window that spans about `target_seconds` on each side.
+
+    GC peaks last a few seconds. A fixed 11-point window flattens them when scans are sparse
+    (one scan every 3 s leaves 2-4 points per peak), so the window follows the scan rate.
+    """
+    if rt_seconds.size < 3:
+        return 0
+    dt = float(np.median(np.diff(rt_seconds)))
+    if not np.isfinite(dt) or dt <= 0:
+        return cap
+    return int(np.clip(round(target_seconds / dt), 0, cap))
+
+
+def estimate_baseline(rt_seconds: np.ndarray, intensity: np.ndarray, window_seconds: float = 60.0) -> np.ndarray:
+    """Slowly varying baseline (column bleed, solvent tail) under the peaks.
+
+    The window is wider than a GC peak, so peaks stay above it; the baseline never exceeds the signal.
+    """
+    n = intensity.size
+    if n < 5:
+        return np.full(n, float(np.min(intensity)) if n else 0.0)
+    dt = float(np.median(np.diff(rt_seconds)))
+    half = int(round(window_seconds / 2.0 / dt)) if np.isfinite(dt) and dt > 0 else 10
+    half = int(np.clip(half, 2, max(2, (n - 1) // 2)))
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    def rolling(values: np.ndarray, op: str) -> np.ndarray:
+        windows = sliding_window_view(np.pad(values, half, mode="edge"), 2 * half + 1)
+        return getattr(windows, op)(axis=1)
+
+    # Morphological opening (moving min, then moving max) removes everything narrower than the
+    # window and follows linear drift exactly; the moving mean smooths its steps.
+    opened = rolling(rolling(intensity, "min"), "max")
+    baseline = rolling(opened, "mean")
+    return np.minimum(baseline, intensity)
+
+
+def estimate_noise(corrected: np.ndarray) -> float:
+    """Noise (1 sigma) from the median absolute scan-to-scan difference; robust to peaks."""
+    if corrected.size < 3:
+        return 0.0
+    d = np.diff(corrected)
+    mad = float(np.median(np.abs(d - np.median(d))))
+    return 1.4826 * mad / np.sqrt(2.0)
+
+
 def detect_and_integrate_peaks(
     rt_seconds: np.ndarray,
     intensity: np.ndarray,
     noise_thresh: float,
+    *,
+    baseline: np.ndarray | None = None,
+    noise_sigma: float | None = None,
+    min_snr: float = 5.0,
 ) -> list[Peak]:
-    """Detect local maxima above noise_thresh, walk to valleys, and integrate area."""
+    """Find peaks above the baseline and integrate them, as GC-MS software does.
+
+    A peak's apex must rise above both `noise_thresh` and `min_snr` x noise (above the baseline).
+    Its integration runs down each side until the signal returns to the baseline (B) or reaches
+    a valley shared with a neighbouring peak (V). Height and area are measured above the baseline.
+    Without a baseline, the raw signal is integrated down to its valleys.
+    """
     n = rt_seconds.size
     if n < 3:
         return []
+    base = np.zeros(n, dtype=np.float64) if baseline is None else np.asarray(baseline, dtype=np.float64)
+    c = np.asarray(intensity, dtype=np.float64) - base
+    sigma = float(noise_sigma) if noise_sigma and np.isfinite(noise_sigma) and noise_sigma > 0 else 0.0
+    threshold = max(float(noise_thresh), min_snr * sigma)
+    floor = sigma  # "back on the baseline" level
+    if baseline is not None and sigma == 0.0:
+        floor = 0.0
 
-    diff_sign = np.sign(np.diff(intensity))
-    apex_candidates = np.where(np.diff(diff_sign) == -2)[0] + 1
-    apexes = apex_candidates[intensity[apex_candidates] > noise_thresh]
-    if apexes.size == 0:
-        return []
+    rising = c[1:-1] >= c[:-2]
+    falling = c[1:-1] > c[2:]
+    apexes = np.flatnonzero(rising & falling) + 1
+    apexes = apexes[c[apexes] > threshold]
 
     peaks: list[Peak] = []
-    seen_bounds: set[tuple[float, float]] = set()
-
-    for apex_idx in apexes:
-        left_idx = int(apex_idx)
-        while left_idx > 0 and intensity[left_idx - 1] <= intensity[left_idx]:
-            left_idx -= 1
-
-        right_idx = int(apex_idx)
-        while right_idx < n - 1 and intensity[right_idx + 1] <= intensity[right_idx]:
-            right_idx += 1
-
-        if left_idx >= right_idx or (right_idx - left_idx + 1) < 2:
+    seen_bounds: set[tuple[int, int]] = set()
+    for apex in apexes:
+        i = int(apex)
+        left = i
+        while left > 0 and c[left - 1] <= c[left] and (baseline is None or c[left] > floor):
+            left -= 1
+        right = i
+        while right < n - 1 and c[right + 1] <= c[right] and (baseline is None or c[right] > floor):
+            right += 1
+        if left >= right or (left, right) in seen_bounds:
             continue
+        seen_bounds.add((left, right))
 
-        rt_start = float(rt_seconds[left_idx])
-        rt_end = float(rt_seconds[right_idx])
-        bounds_key = (rt_start, rt_end)
-        if bounds_key in seen_bounds:
-            continue
-        seen_bounds.add(bounds_key)
+        # Apex by a parabola through the three top points: sparse scans rarely hit the true maximum.
+        rt_apex, height = float(rt_seconds[i]), float(c[i])
+        if 0 < i < n - 1:
+            denom = c[i - 1] - 2.0 * c[i] + c[i + 1]
+            if denom < 0:
+                delta = float(np.clip(0.5 * (c[i - 1] - c[i + 1]) / denom, -0.5, 0.5))
+                step = (rt_seconds[i + 1] - rt_seconds[i - 1]) / 2.0
+                rt_apex = float(rt_seconds[i] + delta * step)
+                height = float(c[i] - 0.25 * (c[i - 1] - c[i + 1]) * delta)
 
-        peak_rt = rt_seconds[left_idx : right_idx + 1]
-        peak_int = intensity[left_idx : right_idx + 1]
-        peak_area = float(np.sum(np.diff(peak_rt) * (peak_int[:-1] + peak_int[1:]) * 0.5))
+        # Width at half height, interpolated between scans.
+        half = height / 2.0
+        k = i
+        while k > left and c[k] > half:
+            k -= 1
+        t_left = float(np.interp(half, [c[k], c[k + 1]], [rt_seconds[k], rt_seconds[k + 1]])) if c[k] <= half < c[k + 1] else float(rt_seconds[k])
+        k = i
+        while k < right and c[k] > half:
+            k += 1
+        t_right = float(np.interp(half, [c[k], c[k - 1]], [rt_seconds[k], rt_seconds[k - 1]])) if c[k] <= half < c[k - 1] else float(rt_seconds[k])
+
+        seg_rt = rt_seconds[left : right + 1]
+        seg = np.clip(c[left : right + 1], 0.0, None) if baseline is not None else c[left : right + 1]
+        area = float(np.sum(np.diff(seg_rt) * (seg[:-1] + seg[1:]) * 0.5))
+        edge = max(2.0 * sigma, 0.01 * height)
+        peak_type = ("B" if c[left] <= edge else "V") + ("B" if c[right] <= edge else "V")
 
         peaks.append(
             Peak(
                 peak_number=0,
-                rt_apex=float(rt_seconds[apex_idx]),
-                rt_start=rt_start,
-                rt_end=rt_end,
-                peak_height=float(intensity[apex_idx]),
-                peak_area=peak_area,
+                rt_apex=rt_apex,
+                rt_start=float(rt_seconds[left]),
+                rt_end=float(rt_seconds[right]),
+                peak_height=height,
+                peak_area=area,
+                apex_index=i,
+                start_index=left,
+                end_index=right,
+                peak_type=peak_type,
+                width_half_height=max(0.0, t_right - t_left),
+                signal_to_noise=(height / sigma) if sigma > 0 else 0.0,
+                baseline_start=float(base[left]),
+                baseline_end=float(base[right]),
             )
         )
 
     peaks.sort(key=lambda p: p.rt_apex)
     for idx, peak in enumerate(peaks, start=1):
         peak.peak_number = idx
-
     return peaks
+
+
+def _binned(mz: np.ndarray, intensity: np.ndarray, size: int) -> tuple[np.ndarray, np.ndarray]:
+    """Nominal-mass (1 Da) bins: summed intensity and intensity-weighted m/z sum."""
+    if mz.size == 0 or intensity.size == 0:
+        return np.zeros(size), np.zeros(size)
+    bins = np.rint(mz).astype(np.int64)
+    ok = (bins >= 0) & (bins < size) & np.isfinite(intensity) & (intensity > 0)
+    return (
+        np.bincount(bins[ok], weights=intensity[ok], minlength=size),
+        np.bincount(bins[ok], weights=(mz * intensity)[ok], minlength=size),
+    )
+
+
+def peak_spectrum(
+    apex_scans: list[tuple[np.ndarray, np.ndarray]],
+    background_scans: list[tuple[np.ndarray, np.ndarray]],
+    min_relative: float = 1.0,
+) -> list[dict[str, float]]:
+    """Background-subtracted spectrum of a peak: mean of the apex scans minus the mean of the
+    scans where its integration starts and ends (column bleed and co-eluting background).
+    Falls back to the raw apex spectrum when the subtraction leaves nothing."""
+    every = [s for s in apex_scans + background_scans if s[0].size]
+    if not apex_scans or not every:
+        return []
+    size = int(max(float(np.max(mz)) for mz, _ in every)) + 2
+    apex_sum, apex_mz = np.zeros(size), np.zeros(size)
+    for mz, it in apex_scans:
+        a, m = _binned(mz, it, size)
+        apex_sum += a
+        apex_mz += m
+    apex_mean = apex_sum / len(apex_scans)
+    background = np.zeros(size)
+    for mz, it in background_scans:
+        background += _binned(mz, it, size)[0]
+    if background_scans:
+        background /= len(background_scans)
+    net = np.clip(apex_mean - background, 0.0, None)
+    if float(np.max(net)) <= 0.0:
+        net = apex_mean
+    top = float(np.max(net))
+    if top <= 0.0:
+        return []
+    centre = np.where(apex_sum > 0, apex_mz / np.where(apex_sum > 0, apex_sum, 1.0), np.arange(size, dtype=np.float64))
+    keep = np.flatnonzero(net > top * (min_relative / 100.0))
+    return [{"mz": round(float(centre[k]), 4), "relative_intensity": float(net[k] / top * 100.0)} for k in keep]
+
+
+MIN_SIGNAL_TO_NOISE = 5.0
+BASELINE_WINDOW_SECONDS = 60.0
 
 
 def _build_sample_analysis(
     fpath: Path,
     fname: str,
-    raw_rt: np.ndarray,
-    raw_int: np.ndarray,
+    trace: ScanTrace,
     smooth_int: np.ndarray,
+    half_window: int,
     shift_sec: float,
     noise_threshold_percent: float,
 ) -> dict[str, Any]:
-    """Compute chromatograms, peaks, and top-50 spectra for a single mzML file."""
+    """Compute chromatograms, baseline, peaks, and top-50 spectra for a single mzML file."""
+    raw_rt, raw_int = trace.rt, trace.tic
     aligned_rt = raw_rt + shift_sec
     raw_chrom = downsample_chrom(raw_rt, raw_int, n_out=2000)
     smoothed_chrom = downsample_chrom(raw_rt, smooth_int, n_out=2000)
@@ -414,14 +654,25 @@ def _build_sample_analysis(
         else downsample_chrom(aligned_rt, smooth_int, n_out=2000)
     )
 
+    baseline = estimate_baseline(raw_rt, smooth_int, BASELINE_WINDOW_SECONDS)
+    corrected = smooth_int - baseline
     max_val = float(np.nanmax(smooth_int)) if smooth_int.size > 0 else 0.0
-    abs_noise = max_val * (noise_threshold_percent / 100.0)
-    peaks = detect_and_integrate_peaks(raw_rt, smooth_int, abs_noise)
+    max_above = float(np.nanmax(corrected)) if corrected.size > 0 else 0.0
+    sigma = float(estimate_noise(corrected))
+    if sigma <= 1e-6 * max_above:  # noise-free (synthetic) signal: S/N is not meaningful
+        sigma = 0.0
+    abs_noise = max_above * (noise_threshold_percent / 100.0)
+    peaks = detect_and_integrate_peaks(
+        raw_rt, smooth_int, abs_noise, baseline=baseline, noise_sigma=sigma, min_snr=MIN_SIGNAL_TO_NOISE
+    )
 
     quantitative_report: list[dict[str, Any]] = []
     integrated_peaks_details: list[dict[str, Any]] = []
     top_spectra_data: list[dict[str, Any]] = []
     total_area = sum(p.peak_area for p in peaks)
+
+    def area_pct(p: Peak) -> float:
+        return round((p.peak_area / total_area) * 100.0 if total_area > 0 else 0.0, 2)
 
     if peaks:
         quantitative_report = [
@@ -429,10 +680,11 @@ def _build_sample_analysis(
                 "peak_number": p.peak_number,
                 "rt_minutes": round(p.rt_apex / 60.0, 3),
                 "peak_area": round(p.peak_area, 0),
-                "area_percent": round(
-                    (p.peak_area / total_area) * 100.0 if total_area > 0 else 0.0,
-                    2,
-                ),
+                "area_percent": area_pct(p),
+                "peak_height": round(p.peak_height, 0),
+                "peak_type": p.peak_type,
+                "width_minutes": round(p.width_half_height / 60.0, 4),
+                "signal_to_noise": round(p.signal_to_noise, 1) if sigma > 0 else None,
             }
             for p in peaks
         ]
@@ -447,45 +699,44 @@ def _build_sample_analysis(
                 "rt_apex_min": p.rt_apex / 60.0,
                 "rt_start_min": p.rt_start / 60.0,
                 "rt_end_min": p.rt_end / 60.0,
+                "peak_type": p.peak_type,
+                "width_half_height_min": p.width_half_height / 60.0,
+                "signal_to_noise": p.signal_to_noise if sigma > 0 else None,
+                "baseline_start": p.baseline_start,
+                "baseline_end": p.baseline_end,
+                "apex_intensity": float(smooth_int[p.apex_index]),
             }
             for p in peaks
         ]
 
+        # Spectra: the apex scan (and its neighbours on well-sampled peaks), minus the scans where
+        # the integration starts and ends. Positions refer to the used scan function.
         top_50 = sorted(peaks, key=lambda p: p.peak_height, reverse=True)[:50]
-        peak_to_scan = {
-            p.peak_number: int(np.argmin(np.abs(raw_rt - p.rt_apex)))
-            for p in top_50
-        }
-        scans = read_mzml_scans_by_index(fpath, set(peak_to_scan.values()))
+        plan: dict[int, tuple[list[int], list[int]]] = {}
+        for p in top_50:
+            apex = [p.apex_index]
+            if p.end_index - p.start_index + 1 >= 7:
+                apex = [p.apex_index - 1, p.apex_index, p.apex_index + 1]
+            background = [k for k in {p.start_index, p.end_index} if k not in apex]
+            plan[p.peak_number] = (apex, background)
+        wanted = {int(trace.scan_index[k]) for apex, bg in plan.values() for k in apex + bg}
+        scans = read_mzml_scans_by_index(fpath, wanted)
+        empty = (np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64))
 
         for p in top_50:
-            scan_idx = peak_to_scan[p.peak_number]
-            mz_arr, int_arr = scans.get(
-                scan_idx,
-                (np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)),
+            apex, background = plan[p.peak_number]
+            spectrum_points = peak_spectrum(
+                [scans.get(int(trace.scan_index[k]), empty) for k in apex],
+                [scans.get(int(trace.scan_index[k]), empty) for k in background],
             )
-            spectrum_points: list[dict[str, float]] = []
-            if mz_arr.size > 0 and int_arr.size > 0:
-                max_i = float(np.max(int_arr))
-                if max_i > 0.0:
-                    mask = int_arr > (max_i * 0.01)
-                    spectrum_points = [
-                        {
-                            "mz": float(mz_val),
-                            "relative_intensity": float((iv / max_i) * 100.0),
-                        }
-                        for mz_val, iv in zip(mz_arr[mask], int_arr[mask])
-                    ]
             top_spectra_data.append(
                 {
                     "peak_number": p.peak_number,
                     "rt_minutes": round(p.rt_apex / 60.0, 3),
                     "aligned_rt_minutes": round((p.rt_apex + shift_sec) / 60.0, 3),
                     "peak_height": round(p.peak_height, 2),
-                    "area_percent": round(
-                        (p.peak_area / total_area) * 100.0 if total_area > 0 else 0.0,
-                        2,
-                    ),
+                    "area_percent": area_pct(p),
+                    "background_subtracted": bool(background),
                     "spectrum_data": spectrum_points,
                 }
             )
@@ -502,10 +753,26 @@ def _build_sample_analysis(
         "total_peak_area": round(total_area, 0),
         "raw_chromatogram_data": raw_chrom,
         "smoothed_chromatogram_data": smoothed_chrom,
+        "baseline_chromatogram_data": downsample_chrom(raw_rt, baseline, n_out=2000),
         "aligned_chromatogram_data": aligned_chrom,
         "quantitative_report": quantitative_report,
         "integrated_peaks_details": integrated_peaks_details,
         "top_spectra_data": top_spectra_data,
+        "scan_selection": {
+            "used_group": trace.used_group,
+            "used_scans": int(raw_rt.size),
+            "file_scans": trace.file_scans,
+            "groups": trace.groups,
+        },
+        "processing": {
+            "smoothing_half_window": half_window,
+            "scan_interval_seconds": round(float(np.median(np.diff(raw_rt))), 3) if raw_rt.size > 1 else None,
+            "baseline_window_seconds": BASELINE_WINDOW_SECONDS,
+            "noise_sigma": round(sigma, 2) if sigma > 0 else None,
+            "min_signal_to_noise": MIN_SIGNAL_TO_NOISE,
+            "noise_threshold_percent": noise_threshold_percent,
+            "height_threshold": round(float(max(abs_noise, MIN_SIGNAL_TO_NOISE * sigma)), 2),
+        },
     }
 
 
@@ -537,10 +804,10 @@ def analyze_gcms_files(
             else fpath.name
         )
         try:
-            raw_rt, raw_int, tis_bins = read_mzml_tic_and_tis(
-                fpath, collect_tis=collect_tis
-            )
-            smooth_int = savitzky_golay(raw_int, half_window=5, poly_order=3)
+            trace = read_mzml_trace(fpath, collect_tis=collect_tis)
+            raw_rt, raw_int, tis_bins = trace.rt, trace.tic, trace.tis
+            half_window = smoothing_half_window(raw_rt)
+            smooth_int = savitzky_golay(raw_int, half_window=half_window, poly_order=3)
 
             shift_sec = 0.0
             if i == 0:
@@ -568,9 +835,9 @@ def analyze_gcms_files(
             sample_data = _build_sample_analysis(
                 fpath=fpath,
                 fname=fname,
-                raw_rt=raw_rt,
-                raw_int=raw_int,
+                trace=trace,
                 smooth_int=smooth_int,
+                half_window=half_window,
                 shift_sec=shift_sec,
                 noise_threshold_percent=noise_threshold_percent,
             )
@@ -589,6 +856,7 @@ def analyze_gcms_files(
                 results["top_spectra_data"] = sample_data["top_spectra_data"]
                 results["raw_chromatogram_data"] = sample_data["raw_chromatogram_data"]
                 results["smoothed_chromatogram_data"] = sample_data["smoothed_chromatogram_data"]
+                results["baseline_chromatogram_data"] = sample_data["baseline_chromatogram_data"]
 
         except Exception as exc:
             logger.exception("Error processing file %s", fname)

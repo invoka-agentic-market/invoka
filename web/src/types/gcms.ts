@@ -23,6 +23,12 @@ export interface QuantReportEntry {
   rt_minutes: number;
   peak_area: number;
   area_percent: number;
+  peak_height?: number;
+  /** B = starts/ends on the baseline, V = in a valley shared with a neighbour (e.g. "BB", "BV"). */
+  peak_type?: string;
+  /** Width at half height, in minutes. */
+  width_minutes?: number;
+  signal_to_noise?: number | null;
 }
 
 export interface IntegratedPeakDetail {
@@ -35,6 +41,13 @@ export interface IntegratedPeakDetail {
   rt_apex_min: number;
   rt_start_min: number;
   rt_end_min: number;
+  peak_type?: string;
+  width_half_height_min?: number;
+  signal_to_noise?: number | null;
+  baseline_start?: number;
+  baseline_end?: number;
+  /** The plotted signal at the apex (baseline + height). */
+  apex_intensity?: number;
 }
 
 export interface SpectrumPoint {
@@ -69,6 +82,22 @@ export interface SampleAnalysis {
   raw_chromatogram_data: ChromatogramPoint[];
   smoothed_chromatogram_data: ChromatogramPoint[];
   aligned_chromatogram_data: ChromatogramPoint[];
+  baseline_chromatogram_data?: ChromatogramPoint[];
+  scan_selection?: {
+    used_group: string;
+    used_scans: number;
+    file_scans: number;
+    groups: { group: string; scans: number; signal_percent: number; targeted: boolean; used: boolean }[];
+  };
+  processing?: {
+    smoothing_half_window: number;
+    scan_interval_seconds: number | null;
+    baseline_window_seconds: number;
+    noise_sigma: number | null;
+    min_signal_to_noise: number;
+    noise_threshold_percent: number;
+    height_threshold: number;
+  };
   quantitative_report: QuantReportEntry[];
   integrated_peaks_details: IntegratedPeakDetail[];
   top_spectra_data: TopSpectrumEntry[];
