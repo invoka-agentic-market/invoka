@@ -137,6 +137,46 @@
       "url": "https://sepolia.etherscan.io/tx/0x28403d0c395601ab6638821fc6b3c9410497a6ea9788230f6a8e83eda94fe69f",
       "block": "12267585",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T12:53:05.814Z",
+      "step": "A2A: agent cards on ENS and in ERC-8004: resolver multicall: 6 records (agent-endpoint[a2a] and xyz.invoka.code on the services)",
+      "hash": "0xa07ad6d771ffb91a35db043ba63a1f345fcbb8e07466cb9751497ef5d125c7e8",
+      "url": "https://sepolia.etherscan.io/tx/0xa07ad6d771ffb91a35db043ba63a1f345fcbb8e07466cb9751497ef5d125c7e8",
+      "block": "12269614",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T12:53:19.280Z",
+      "step": "A2A: agent cards on ENS and in ERC-8004: agent #11577: registration file lists gcms-profile.labagents.eth's A2A agent card",
+      "hash": "0x05c0691e4dea3f56d4bfe643296e4cd4a0d0a2bacc07a40c1fd0e8709600d18b",
+      "url": "https://sepolia.etherscan.io/tx/0x05c0691e4dea3f56d4bfe643296e4cd4a0d0a2bacc07a40c1fd0e8709600d18b",
+      "block": "12269615",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T12:53:32.624Z",
+      "step": "A2A: agent cards on ENS and in ERC-8004: agent #11578: registration file lists gcms-identify.labagents.eth's A2A agent card",
+      "hash": "0x6a32b831d0887f56544259a34c9c0dcca9b99269754774b713feaa4c2ee86c49",
+      "url": "https://sepolia.etherscan.io/tx/0x6a32b831d0887f56544259a34c9c0dcca9b99269754774b713feaa4c2ee86c49",
+      "block": "12269616",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T12:53:41.735Z",
+      "step": "A2A: agent cards on ENS and in ERC-8004: agent #11579: registration file lists gcms-compare.labagents.eth's A2A agent card",
+      "hash": "0xd348950bb1f701c95b9da9bb973273745f9f278c16bc0b855f7ef69636ea2603",
+      "url": "https://sepolia.etherscan.io/tx/0xd348950bb1f701c95b9da9bb973273745f9f278c16bc0b855f7ef69636ea2603",
+      "block": "12269617",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T13:00:53.538Z",
+      "step": "the buyer agent records its last purchase on concierge.labagents.eth, with its own key: setText(concierge.labagents.eth, xyz.invoka.last-purchase)",
+      "hash": "0xb87b49a45ff3fa23003cf60be43f0acf78db8f54fa315d725e7508f12c5eb4d1",
+      "url": "https://sepolia.etherscan.io/tx/0xb87b49a45ff3fa23003cf60be43f0acf78db8f54fa315d725e7508f12c5eb4d1",
+      "block": "12269649",
+      "status": "success"
     }
   ],
   "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",
