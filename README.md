@@ -388,3 +388,7 @@ The parent name is not hard-coded. To publish the same services under another na
 - Run `pnpm publish-records` in `ens/` with the wallet that owns that name.
 
 The record key prefix `xyz.invoka` is defined as `RECORD_PREFIX` in `api/app/services.py`, `ens/src/config.ts` and `web/src/lib/ens.ts`. Keep those three in sync if it ever changes.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
