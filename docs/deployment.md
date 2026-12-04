@@ -51,9 +51,13 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 | `BLOB_STORE_ID`, `VERCEL_OIDC_TOKEN` | Private Blob connection with Vercel OIDC |
 | `INVOKA_DEMO_ONLY=1` | Enable demo mode in both apps outside Vercel. Vercel also enables it automatically |
 | `AI_API_URL`, `AI_API_KEY`, `AI_MODEL` | Configure a supported OpenAI-compatible provider for chat and AI reports. Keep the API key in Vercel secrets |
+| `NEBIUS_API_URL`, `NEBIUS_API_KEY`, `NEBIUS_MODEL` | Optional Deep reasoning mode for the signed-in chat. Use a tool-capable model from Nebius Token Factory and keep the key server-side |
+| `RPC_URL` | Shared Ethereum Sepolia endpoint for ENS reads and wallet verification. Base Sepolia continues to use its own setting |
 | `SESSION_SECRET`, `INVOKA_INTERNAL_API_SECRET` | Server-side secrets. The first signs wallet sessions. The second authenticates AI-report requests from Next.js to FastAPI |
 | `BASE_SEPOLIA_RPC_URL` | Optional server RPC for live Uniswap quotes and ParticleCS evidence. Public fallbacks are built in |
 | `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX` | Optional public Base Sepolia addresses and transaction hashes. Add them to the correct Vercel environment after the operator run |
+
+Upload credentials to Vercel Preview and Production as sensitive variables. The production origin, backend binding and storage credentials come from the existing Vercel project configuration. The ENS signer stays in the owner’s local environment, and local ports and filesystem paths apply only to local runs.
 
 For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=labagents.eth PUBLIC_URL=http://127.0.0.1:8000 .venv/bin/uvicorn app.main:app --port 8000` from `api/`. From `web/`, run `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=labagents.eth API_URL=http://127.0.0.1:8000 PUBLIC_URL=http://127.0.0.1:8000 pnpm dev`. Local demo reports go under `REPORTS_DIR/demo/`.
 
@@ -65,7 +69,7 @@ For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=laba
 4. Initialize an MCP Streamable HTTP session at `/mcp`, list tools, call `run_demo` and compare its report ID with the browser. Confirm direct POSTs to the upload and URL routes return 403 and the public catalog contains just the profile service.
 5. Deploy the verified source via `vercel deploy --prod`. Repeat these checks on the production alias in a signed-out browser and record the deployment and commit. For a regression in production, use the prior working deployment in Vercel and rerun the same checks against the alias.
 6. Verify `/sponsors` and `/api/sponsors` on the same deployment. Check the Uniswap quote has a live block and a pool address. Compare ENS and ParticleCS states with the evidence described in [sponsor-demo.md](sponsor-demo.md).
-7. Check the new homepage. With an AI provider configured, sign in with a Sepolia wallet and test chat, the service pick and the AI report for the synthetic sample. Without a provider, verify that the homepage shows the pending status and the raw report still works. Direct AI-report generation through the public Python route must require the server credential.
+7. Sign in with a Sepolia wallet and test Standard chat, the service pick and the AI report for the public sample. If Deep reasoning is configured, select it and ask a question from a private report. Verify the result uses the Nebius model and another wallet gets 404 for the same report context. A private question shares the peak summary with the selected model. Direct AI-report generation through the public Python route requires the server credential.
 8. Run the private pilot in a signed-in browser with two different mzML files. Confirm distinct reports and peaks, reload and reopen a report, download JSON, and check that signed-out or different-wallet requests cannot read it. Use a fresh wallet for each smoke run so quota is isolated from users.
 
 ## ENS handoff

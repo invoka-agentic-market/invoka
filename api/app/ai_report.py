@@ -73,6 +73,7 @@ async def _call_with_retries(settings: Settings, report: dict[str, Any]) -> http
     """POST to the chat API, retrying when the provider is busy. Raises AIReportError."""
     body = {
         "model": settings.ai_model,
+        "max_tokens": 1500,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": _prompt(report)},
@@ -101,7 +102,7 @@ async def _call_with_retries(settings: Settings, report: dict[str, Any]) -> http
             f"(HTTP {resp.status_code}). Try again in a minute."
         )
     if not resp.is_success:
-        raise AIReportError(f"AI provider returned {resp.status_code}: {resp.text[:300]}")
+        raise AIReportError(f"AI provider returned HTTP {resp.status_code}.")
     return resp
 
 

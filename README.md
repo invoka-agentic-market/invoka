@@ -8,6 +8,8 @@ The [lab purchasing demo](https://invoka-agentic-market.vercel.app/sponsors) com
 
 On the [hosted app](https://invoka-agentic-market.vercel.app), connect a wallet to analyze one private mzML or mzML.gz file and reopen the saved report from **My reports**. The free pilot currently accepts files up to 24 MiB and five uploads per wallet per UTC day. Visitors can open **Try the public sample** to see a reproducible result.
 
+Signed-in chat offers **Standard** for service selection and ordinary questions, and **Deep reasoning · Nebius** when its credentials are configured. Use **Ask about this report** on a private result to ask about its measured peaks. The response is based on the peak summary selected by the report owner.
+
 *Invoka* comes from the Latin *invoca*, "call upon": you invoke a service by its name.
 
 Every service has its own ENS name, for example `gcms-profile.invoka.eth`.

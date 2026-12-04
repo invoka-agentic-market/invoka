@@ -47,6 +47,8 @@ interface ServicesResponse {
   demoOnly: boolean;
   privateAnalysesAvailable?: boolean;
   chatAvailable?: boolean;
+  standardChatAvailable?: boolean;
+  deepChatAvailable?: boolean;
   aiReportsAvailable?: boolean;
   services: ServiceEntry[];
   error?: string;
@@ -340,7 +342,10 @@ export default function HomePage() {
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
         {privateAnalysesAvailable && (
           <>
-            <PrivateAnalysis key={signedIn ? session?.address : "signed-out"} signedIn={signedIn} />
+            <PrivateAnalysis
+              key={signedIn ? session?.address : "signed-out"} signedIn={signedIn}
+              standardChat={directory?.standardChatAvailable === true} deepChat={directory?.deepChatAvailable === true}
+            />
             <button
               type="button" className="text-sm text-blue-300 hover:underline"
               aria-expanded={showSample} aria-controls="sample-workspace" onClick={() => setShowSample((visible) => !visible)}
@@ -358,6 +363,8 @@ export default function HomePage() {
             {directory && !directory.error && ((!demoOnly || directory.chatAvailable) ? <AgentChat
               signedIn={signedIn}
               demoOnly={demoOnly}
+              standardAvailable={directory.standardChatAvailable ?? true}
+              deepAvailable={directory.deepChatAvailable}
               files={files}
               selected={selected}
               reportId={report?.id ?? null}

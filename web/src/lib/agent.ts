@@ -7,6 +7,7 @@
  * AI_MODEL), the same settings as the API's AI reports.
  */
 import { apiUrl, demoOnly, listServices, parentName, type ServiceEntry } from "@/lib/ens";
+import type { PrivateReport } from "@/lib/private-analyses";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -18,6 +19,7 @@ export interface AgentContext {
   selected: string | null;
   reportId: string | null;
   signedIn: boolean;
+  privateReport?: PrivateReport;
 }
 
 /** What the agent decided; the UI applies it. */
@@ -39,7 +41,11 @@ export interface AgentReply {
   reply: string;
   action: AgentAction | null;
   steps: AgentStep[];
+  model: string;
+  mode: AgentMode;
 }
+
+export type AgentMode = "standard" | "deep";
 
 export class AgentError extends Error {
   constructor(
@@ -50,10 +56,22 @@ export class AgentError extends Error {
   }
 }
 
-const AI_API_URL = (process.env.AI_API_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/+$/, "");
-const AI_API_KEY = process.env.AI_API_KEY || "";
-const AI_MODEL = process.env.AI_MODEL || "";
-export const agentEnabled = Boolean(AI_API_KEY && AI_MODEL);
+const providers = {
+  standard: {
+    url: (process.env.AI_API_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/+$/, ""),
+    key: process.env.AI_API_KEY || "",
+    model: process.env.AI_MODEL || "",
+    maxTokens: 800,
+  },
+  deep: {
+    url: (process.env.NEBIUS_API_URL || "https://api.tokenfactory.nebius.com/v1").replace(/\/+$/, ""),
+    key: process.env.NEBIUS_API_KEY || "",
+    model: process.env.NEBIUS_MODEL || "",
+    maxTokens: 1500,
+  },
+};
+export const agentEnabled = Boolean(providers.standard.key && providers.standard.model);
+export const deepAgentEnabled = Boolean(providers.deep.key && providers.deep.model);
 
 const MAX_TURNS = 6;
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -76,6 +94,12 @@ Your job:
 6. If a run has finished (a report id is in the context), use read_results to answer questions about it. Use only that data. Library matches are likely identities, not confirmations; area % is relative abundance, not concentration.
 
 Keep replies short: 2 to 5 sentences, plain language, no tables.`;
+
+const PRIVATE_PROMPT = `You help interpret one private GC-MS report selected by its owner.
+Call read_results to get the report's calculated peak summary before answering questions about it.
+Use only the supplied measurements. Peak area percent is relative and cannot establish concentration.
+A peak profile cannot identify a compound on its own. If the report cannot answer a question, say what additional measurement is needed.
+Keep replies short and refer to the measured peaks and retention times where relevant.`;
 
 const TOOLS = [
   {
@@ -124,15 +148,19 @@ interface ToolCall {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function complete(messages: ApiMessage[]): Promise<ApiMessage & { tool_calls?: ToolCall[]; content?: string | null }> {
+async function complete(
+  provider: (typeof providers)[AgentMode],
+  messages: ApiMessage[],
+  tools: typeof TOOLS,
+): Promise<ApiMessage & { tool_calls?: ToolCall[]; content?: string | null }> {
   let res: Response | null = null;
   for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
     try {
-      res = await fetch(`${AI_API_URL}/chat/completions`, {
+      res = await fetch(`${provider.url}/chat/completions`, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${AI_API_KEY}` },
-        body: JSON.stringify({ model: AI_MODEL, messages, tools: TOOLS }),
-        signal: AbortSignal.timeout(60_000),
+        headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
+        body: JSON.stringify({ model: provider.model, messages, tools, max_tokens: provider.maxTokens }),
+        signal: AbortSignal.timeout(30_000),
       });
     } catch (err) {
       if (attempt === RETRY_DELAYS.length) {
@@ -146,9 +174,9 @@ async function complete(messages: ApiMessage[]): Promise<ApiMessage & { tool_cal
   }
   if (!res) throw new AgentError("No response from the AI provider.");
   if (RETRY_STATUS.has(res.status)) {
-    throw new AgentError(`The AI model (${AI_MODEL}) is busy or rate-limited right now (HTTP ${res.status}). Try again in a minute.`, 503);
+    throw new AgentError(`The AI model is busy or rate-limited right now (HTTP ${res.status}). Try again in a minute.`, 503);
   }
-  if (!res.ok) throw new AgentError(`AI provider returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) throw new AgentError(`The AI provider returned HTTP ${res.status}.`);
   const data = (await res.json()) as { choices?: { message?: ApiMessage }[] };
   const message = data.choices?.[0]?.message;
   if (!message) throw new AgentError("Unexpected response from the AI provider.");
@@ -207,12 +235,12 @@ function contextNote(ctx: AgentContext): string {
 }
 
 /** Run the agent on the conversation and return its reply and decision. */
-export async function runAgent(history: ChatMessage[], ctx: AgentContext): Promise<AgentReply> {
-  if (!agentEnabled) {
-    throw new AgentError("The agent is not configured. Set AI_API_URL, AI_API_KEY and AI_MODEL in the web app env (web/.env).", 503);
-  }
+export async function runAgent(history: ChatMessage[], ctx: AgentContext, mode: AgentMode = "standard"): Promise<AgentReply> {
+  const provider = providers[mode];
+  if (!provider.key || !provider.model) throw new AgentError("The selected AI mode is unavailable.", 503);
+  const tools = ctx.privateReport ? TOOLS.filter((tool) => tool.function.name === "read_results") : TOOLS;
   const messages: ApiMessage[] = [
-    { role: "system", content: `${SYSTEM_PROMPT}\n\n${contextNote(ctx)}` },
+    { role: "system", content: ctx.privateReport ? PRIVATE_PROMPT : `${SYSTEM_PROMPT}\n\n${contextNote(ctx)}` },
     ...history.slice(-20).map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })),
   ];
   const steps: AgentStep[] = [];
@@ -221,13 +249,13 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext): Promi
   const loadServices = async () => (services ??= (await listServices()).services);
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
-    const message = await complete(messages);
+    const message = await complete(provider, messages, tools);
     // Keep the provider's message as-is (some models attach signatures to tool calls).
     messages.push(message);
     const calls = message.tool_calls ?? [];
     if (calls.length === 0) {
       const reply = (message.content ?? "").trim();
-      return { reply: reply || (action ? `I chose ${action.service}.` : "Sorry, I have no answer."), action, steps };
+      return { reply: reply || (action ? `I chose ${action.service}.` : "The model returned no answer."), action, steps, model: provider.model, mode };
     }
 
     for (const call of calls) {
@@ -238,7 +266,7 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext): Promi
         // leave empty; the tool reports what is missing
       }
       let result: unknown;
-      switch (call.function.name) {
+      switch (tools.some((tool) => tool.function.name === call.function.name) ? call.function.name : "") {
         case "find_services": {
           const list = await loadServices();
           result = { parent: parentName, services: catalog(list) };
@@ -273,6 +301,15 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext): Promi
           break;
         }
         case "read_results": {
+          if (ctx.privateReport) {
+            const { samples, top_peaks } = ctx.privateReport.summary;
+            result = {
+              samples: samples.map(({ total_scans, peak_count }) => ({ total_scans, peak_count })),
+              top_peaks,
+            };
+            steps.push({ tool: "read_results", summary: "Read the selected private report’s peak summary" });
+            break;
+          }
           if (!ctx.reportId) {
             result = { error: "No finished run yet." };
             break;
@@ -291,5 +328,7 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext): Promi
     reply: action ? `I chose ${action.service}: ${action.reason}` : "I could not finish that request. Please rephrase it.",
     action,
     steps,
+    model: provider.model,
+    mode,
   };
 }

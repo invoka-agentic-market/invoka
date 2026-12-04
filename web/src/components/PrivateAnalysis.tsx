@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { AgentChat } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Card, friendlyError, short } from "@/components/ui";
 import type { PrivateReport } from "@/lib/private-analyses";
@@ -17,7 +18,11 @@ async function read<T>(path: string, init?: RequestInit): Promise<T> {
 
 const timestamp = (date: string) => new Date(date).toLocaleString();
 
-export function PrivateAnalysis({ signedIn }: { signedIn: boolean }) {
+export function PrivateAnalysis({ signedIn, standardChat, deepChat }: {
+  signedIn: boolean;
+  standardChat: boolean;
+  deepChat: boolean;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<PrivateReport | null>(null);
   const [result, setResult] = useState<GcmsApiResponse | null>(null);
@@ -175,6 +180,13 @@ export function PrivateAnalysis({ signedIn }: { signedIn: boolean }) {
             <p className="mt-1 break-all font-mono">Result {report.result_sha256}</p>
           </details>
         </Card>
+      )}
+
+      {report && (standardChat || deepChat) && (
+        <AgentChat
+          key={report.id} signedIn={signedIn} files={[]} selected={null} reportId={report.id}
+          privateReport standardAvailable={standardChat} deepAvailable={deepChat}
+        />
       )}
 
       {signedIn && history && (
