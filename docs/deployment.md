@@ -6,12 +6,12 @@ The project `invoka-agentic-market` under `martelaxes-projects` deploys `web/` (
 
 | Item | Verified on December 3, 2026 |
 | --- | --- |
-| Production | [invoka-agentic-market.vercel.app](https://invoka-agentic-market.vercel.app) |
+| Production | [invoka-iota.vercel.app](https://invoka-iota.vercel.app) |
 | Protected Preview | [Preview deployment](https://invoka-agentic-market-2xc7ir6e1-martelaxes-projects.vercel.app) |
 | Deployed source | `d9b08fb` on `master` |
 | Production deployment ID | `dpl_ERgR1Y3AWbe3qhBm2KUNB2xyjqTm` |
-| Synthetic result | [Report c6dacf8437993f9e](https://invoka-agentic-market.vercel.app/reports/c6dacf8437993f9e) |
-| Sponsor evidence | [Sponsor integration status](https://invoka-agentic-market.vercel.app/sponsors) · [Evidence JSON](https://invoka-agentic-market.vercel.app/api/sponsors) |
+| Synthetic result | [Report b183e75b5129ab7d](https://invoka-iota.vercel.app/reports/b183e75b5129ab7d) |
+| Sponsor evidence | [Transparency](https://invoka-iota.vercel.app/transparency) · [Evidence JSON](https://invoka-iota.vercel.app/api/transparency) |
 
 Preview and Production passed the homepage check for **Analyze my sample** and wallet connection. The sponsor integration status is linked inside **Try the public sample**. The public sample, API health, and live Uniswap quote also passed.
 
@@ -87,7 +87,7 @@ The December 3 production dry run found 12 Sepolia record changes. The published
 Once production passes, run the read-only diff from the repository root using the actual public origin.
 
 ```bash
-API_URL=https://invoka-agentic-market.vercel.app ENS_PARENT_NAME=labagents.eth ENS_CHAIN=sepolia \
+API_URL=https://invoka-iota.vercel.app ENS_PARENT_NAME=labagents.eth ENS_CHAIN=sepolia \
   pnpm --dir ens publish-records --dry-run
 ```
 
