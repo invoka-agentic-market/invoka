@@ -107,7 +107,7 @@ export async function fundPayment(
 ): Promise<Funding | null> {
   const mode = fundingMode(process.env.AGENT_FUNDING);
   if (mode === "off") {
-    note("Uniswap funding is off (AGENT_FUNDING=off): the agent pays from the tokens it holds.");
+    note("Swaps are turned off: the agent pays from the USDC it holds.");
     return null;
   }
   if (option.network !== FUNDING_NETWORK) {
@@ -137,14 +137,14 @@ async function swapIfShort(
     try {
       balance = await client.readContract({ address: tokenOut, abi: erc20Abi, functionName: "balanceOf", args: [agent.address] });
     } catch {
-      note("Could not read the agent's token balance, so it pays without a swap (AGENT_FUNDING=auto).");
+      note("Could not read the agent's balance, so it pays without a swap.");
       return null;
     }
   }
   const symbol = token.symbol ?? "USDC";
   const buy = amountToBuy(mode, balance, amount);
   if (buy === BigInt(0)) {
-    note(`The agent already holds ${formatUnits(balance, token.decimals ?? 6)} ${symbol}, enough for this price. AGENT_FUNDING=auto buys only a shortfall.`);
+    note(`Your agent already has ${formatUnits(balance, token.decimals ?? 6)} ${symbol}, enough for this price, so no swap was needed.`);
     return null;
   }
   const label = `${formatUnits(buy, token.decimals ?? 6)} ${symbol}`;
