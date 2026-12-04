@@ -51,6 +51,49 @@ The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on B
 
 The addresses come from the [Uniswap v3 Base deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments) page ([sponsor-chain.ts#L24](web/src/lib/sponsor-chain.ts#L24)). To check the integration without sending anything, run `cd web && node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/uniswap-check.mjs`. It tests the rules, takes a live quote, simulates the exact swap with `eth_call`, and checks the guards. Add `--send` for one real test swap, with no x402 payment. Developer feedback is in [FEEDBACK.md](FEEDBACK.md).
 
+## Sponsor integrations: Bloxchain
+
+The lab's purchasing budget sits in a **Bloxchain governed account** on Base Sepolia. The buyer agent (`concierge.labagents.eth`) can ask it for ETH to fund a run, but it cannot move the money: its role can only *request* one kind of action, a native-ETH top-up. The lab manager (owner) approves. The account enforces this on chain: a wallet without the role that sends the identical request is reverted with `NoPermission`, and so is the agent when it tries to approve its own request.
+
+**Architecture**
+
+- **Account:** a `BasicAccount` clone minted by the official `BasicFactory` (`cloneBlox(owner, broadcaster, recovery, 86400)`), from the `createx-v1.1.0` catalog shipped in `@bloxchain/contracts` 2.0.0 (`official-deployed-addresses.json`). Built with `@bloxchain/sdk` 2.0.2. Both are the latest on npm.
+- **Roles:** owner = the lab manager (also owns `labagents.eth`); broadcaster and recovery = separate test wallets; `INVOKA_BUYER_AGENT` = a runtime role with one wallet, the agent, holding only `EXECUTE_TIME_DELAY_REQUEST` on `executeWithTimeLock` and on `__bloxchain_native_transfer__()`.
+- **Approval:** the owner holds approve/cancel on native transfers. Direct approval (`approveTimeLockExecution`) waits for the 1-day timelock (`BasicAccount.MIN_TIME_LOCK_PERIOD`; shorter reverts `InvalidTimeLockPeriod`). An owner-signed EIP-712 approval relayed by the broadcaster (`approveTimeLockExecutionWithMetaTx`) is not time-bound: it takes two keys.
+- **Agent flow:** the top-up is 0.0003 ETH, the same cap as one Uniswap funding swap ([sponsor-chain.ts](web/src/lib/sponsor-chain.ts)). Once approved, the agent uses the ETH to buy USDC on Uniswap before paying with x402.
+- **Evidence:** [`particle-demo.mjs`](web/scripts/particle-demo.mjs) runs each operator step, simulating before every send and logging every tx to [`bloxchain-base-sepolia.json`](web/deployments/bloxchain-base-sepolia.json). [`verifyParticle`](web/src/lib/particle.ts#L71) powers [/sponsors](https://invoka-iota.vercel.app/sponsors) and `/api/sponsors`. It checks the account is an official clone (factory `isClone` plus EIP-1167 code), reads the request back from the account's ledger, checks the rejected tx has the same calldata from another wallet, and [replays each rejection](web/src/lib/particle.ts#L54) at the prior block to decode `NoPermission(sender)`. [`particle-verify.mjs`](web/scripts/particle-verify.mjs) runs that check locally, plus negative cases (swapped hashes, the wrong account).
+
+| Base Sepolia (84532) | Address |
+| --- | --- |
+| Governed account (BasicAccount clone) | [`0x2543e58D3a0BD8c107EB167eF63df8Def3857349`](https://sepolia.basescan.org/address/0x2543e58D3a0BD8c107EB167eF63df8Def3857349) |
+| BasicFactory (official) | [`0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8`](https://sepolia.basescan.org/address/0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8) |
+| BasicAccount implementation (official) | [`0xcD82b509a099B69e612eBC8c20bBe9f900b17402`](https://sepolia.basescan.org/address/0xcD82b509a099B69e612eBC8c20bBe9f900b17402) |
+| Owner (lab manager) | `0x3bcb88c92F45035b401F592534f766E7aEdD3535` |
+| Agent (`concierge.labagents.eth`) | `0xa888841a5eF670Fe103BD050a6386800daAA8A94` |
+| Broadcaster / recovery (test wallets) | `0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F` / `0xAB8E5D4142CAfdF068411bB69201A1885f6427F3` |
+| Outsider (no role) | `0x5B992D828d96ead4f7af54cB0E1a62681e733a11` |
+
+| Step | Result | Tx |
+| --- | --- | --- |
+| Owner mints the account through the official factory | success | [`0xb658e84f…`](https://sepolia.basescan.org/tx/0xb658e84f669d97597aa8e491e5501ba69821b0c0311ebff9e237ed4744f22456) |
+| Owner funds the account's budget (0.0015 ETH) | success | [`0xe1c7c524…`](https://sepolia.basescan.org/tx/0xe1c7c524bbceca79a221ede6cd9ddc7c535414bb3a5592d14578fc8db58a1f57) |
+| Owner-signed role batch, relayed by the broadcaster (ledger #1) | success, inner `COMPLETED` | [`0xfe0de320…`](https://sepolia.basescan.org/tx/0xfe0de320181bf1a9fb8cc1d2976ebe902bd3aa79b602000609cd05a34ee39607) |
+| **Allowed:** the agent requests 0.0003 ETH to itself (ledger #2, pending the owner) | success | [`0x93131628…`](https://sepolia.basescan.org/tx/0x931316281ef7b44cf4b3778a507d2435f9850eae39895089fa6e6d7c4182fac3) |
+| **Rejected:** the outsider sends the identical call | reverted `NoPermission` | [`0x41af480e…`](https://sepolia.basescan.org/tx/0x41af480ec19b8862170203f7506cd93cfdcf89b2604de2ae209204e5d5f1c607) |
+| **Rejected:** the agent tries to approve its own request | reverted `NoPermission` | [`0x52a628f2…`](https://sepolia.basescan.org/tx/0x52a628f29bdae15d800a5636fbd72975d91077894f271f86bdc68ad942729ae4) |
+
+Setup txs (bridge from Sepolia and gas for the test wallets) are in the deployment log. Direct approval opens at 2026-12-05 12:25:23 UTC.
+
+**Setup and checks** (from `web/`). `particle-verify.mjs` needs no keys. The operator steps load the owner, agent and test-wallet keys from env files and print addresses only. See the [sponsor runbook](docs/sponsor-demo.md#operator-sequence-bloxchain-base-sepolia).
+
+```bash
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/particle-verify.mjs     # the /sponsors check, locally
+node --env-file=.env --env-file=../ens/.env --env-file=.env.bloxchain scripts/particle-demo.mjs status
+node --env-file=.env --env-file=../ens/.env --env-file=.env.bloxchain scripts/particle-demo.mjs approve --meta   # simulate; add --send
+```
+
+Vercel: `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX` and the optional `BLOXCHAIN_SELF_APPROVAL_TX` take the account and tx hashes above. Feedback for the Bloxchain team is in [FEEDBACK.md](FEEDBACK.md#bloxchain).
+
 ## How it works
 
 ```

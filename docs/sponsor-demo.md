@@ -2,7 +2,7 @@
 
 Target **ENS, ParticleCS and Uniswap** for the three partner slots. Apply for finalist judging separately in the dashboard if the entry qualifies. ETHGlobal lists the deadline as December 6, 2026 at 11:00 a.m. Mexico City time and requires a 2–4 minute video. Record any pre-kickoff work in the submission and use the track rules that match the team's entry. [Submission guide](https://ethglobal.com/events/agenticmarkets/info/details) · [Sponsor rules](https://ethglobal.com/events/agenticmarkets/prizes)
 
-On December 3, the protected preview and signed-out production checks returned a live within-budget Uniswap quote and the verified official Bloxchain factory. Production returned `await-ens` for the unpublished service update and `setup-required` for the missing governed account and receipts. Those are the two wallet-owner handoffs.
+On December 3, the protected preview and signed-out production checks returned a live within-budget Uniswap quote and the verified official Bloxchain factory. Production returned `await-ens` for the unpublished service update and `setup-required` for the missing governed account and receipts. Those are the two wallet-owner handoffs. On December 4 the governed account was minted and configured on Base Sepolia, and the allowed request and both permission rejections were sent; set the four `BLOXCHAIN_*` values below in Vercel to turn the ParticleCS card to verified.
 
 ## What the judge sees
 
@@ -14,7 +14,7 @@ The quote compares a fixed test job against a funding ceiling of 0.0003 WETH bef
 | --- | --- | --- |
 | ENS | `web/src/lib/ens.ts` reads the roster and adapter records from Sepolia and compares the advertised hash and endpoints with this deployment. `ens/` holds discovery and the owner publisher. | Resolving registered service name, on-chain record update, a fresh name-only MCP or CLI run, and matching report ID. |
 | Uniswap | `web/src/lib/sponsor-chain.ts` queries the official Uniswap v3 factory and simulates QuoterV2 exact output. It compares four fee tiers at one Base Sepolia block, selects the cheapest usable quote and applies the cap. Before an x402 payment, `web/src/lib/swap.ts` buys the missing USDC with ETH through SwapRouter02 (`AGENT_FUNDING`: `auto` by default, `swap` for every run, `off`). `web/scripts/uniswap-check.mjs` checks it without sending; `--send` makes one test swap with no payment. | Quote amount, pool, block and buyer decision; the swap tx before the payment tx (run steps and receipt). Set `UNISWAP_SWAP_TX` so `/sponsors` shows a verified swap. File `FEEDBACK.md` and include it in the Uniswap feedback form. |
-| ParticleCS | `web/src/lib/particle.ts` loads the published factory and template from the current contracts package. It verifies that a configured account is an official minimal proxy, checks the same action by two senders, checks the success receipt against the Bloxchain ledger, and replays the rejected request as a read-only call at the preceding block to confirm the permission error. | Governed account, role setup transaction, permitted request and permission rejection explorer links, then the Builder Feedback Form. |
+| ParticleCS | The lab budget sits in a Bloxchain `BasicAccount` minted by the official `BasicFactory` on Base Sepolia. The buyer agent holds one role, `INVOKA_BUYER_AGENT`, that can only request a native-ETH top-up (`executeWithTimeLock` + `__bloxchain_native_transfer__`). The owner approves after the 1-day timelock, or at once by signing an approval that the broadcaster relays. `web/scripts/particle-demo.mjs` runs every operator step (simulate first, `--send` to send) and logs each tx in `web/deployments/bloxchain-base-sepolia.json`. `web/src/lib/particle.ts` checks the account is an official clone (`isClone` and EIP-1167 code), reads the request back from the account's ledger, and replays each rejection at the block before it to decode `NoPermission`. `web/scripts/particle-verify.mjs` runs that check locally, including negative cases. | Governed account, role batch, allowed request, the outsider's identical request reverted with `NoPermission`, the agent's self-approval reverted with `NoPermission`, then the owner's approval. Builder Feedback Form. |
 
 The public Next.js routes are [the sponsor page](https://invoka-agentic-market.vercel.app/sponsors) and [the evidence API](https://invoka-agentic-market.vercel.app/api/sponsors). The browser and API share `web/src/lib/sponsor-plan.ts`. It proposes a job only when the published ENS record and a within-budget quote pass. The page reports each integration's live status independently. Quote reads and verification use Base Sepolia. ENS discovery uses Ethereum Sepolia and stays read-only. The buyer agent's server-only key (`AGENT_PRIVATE_KEY`) signs x402 payments and, when funding is on, the Uniswap swap on Base Sepolia.
 
@@ -23,35 +23,39 @@ The public Next.js routes are [the sponsor page](https://invoka-agentic-market.v
 | Owner | Branch and files | Handoff |
 | --- | --- | --- |
 | ENS and scientific demo | Branch from `master`. Own `ens/`, the sample walkthrough and ENS setup. | Confirm the ENS owner, register `gcms-profile.labagents.eth`, run the production record diff and have the owner sign. Verify name-only discovery and send the resolver transaction and sample report URLs. |
-| Sponsored purchasing | Branch from `master`. Own `web/src/lib/sponsor-*.ts`, `web/src/lib/swap.ts`, `web/src/lib/particle.ts`, `web/scripts/particle-prepare.mjs` and the sponsor page/API. | Mint/configure a funded demo account via an operator, verify both transactions, publish evidence vars and prepare the two sponsor submissions. |
+| Sponsored purchasing | Branch from `master`. Own `web/src/lib/sponsor-*.ts`, `web/src/lib/swap.ts`, `web/src/lib/particle.ts`, `web/scripts/particle-*.mjs` and the sponsor page/API. | Mint/configure a funded demo account via an operator, verify both transactions, publish evidence vars and prepare the two sponsor submissions. |
 | Release | One owner manages `vercel.json`, environment variables and deployment. | Deploy preview, verify both public paths and sponsor status, deploy production, update the runbook and record the commit for judges. |
 
 Use short branches with one owner per file. Coordinate API JSON field changes with the page owner before merging. Keep the existing free browser and MCP demo available while the paid flow is staged.
 
-## Operator sequence
+## Operator sequence (Bloxchain, Base Sepolia)
 
-1. Confirm the target chain is Base Sepolia (84532). Use three distinct test wallets as owner, broadcaster and recovery addresses. The mint sender is the owner. The following prints unsigned calldata and the gas limit from the official address catalog. Review and submit it with the owner's wallet, or mint a BasicAccount through the Bloxchain dashboard. Save the clone address and factory receipt.
+Done on December 4, 2026; every hash is in `web/deployments/bloxchain-base-sepolia.json` and the README's [Bloxchain section](../README.md#sponsor-integrations-bloxchain). Run from `web/` in the main checkout. Keys come from `web/.env` (`AGENT_PRIVATE_KEY`), `ens/.env` (`PRIVATE_KEY`, the owner) and the git-ignored `web/.env.bloxchain` (broadcaster, recovery and outsider test wallets); the script prints addresses only. Without `--send` each step only simulates.
 
-   ```bash
-   cd web
-   node scripts/particle-prepare.mjs mint OWNER_ADDRESS BROADCASTER_ADDRESS RECOVERY_ADDRESS
-   ```
+```bash
+cd web
+E="--env-file=.env --env-file=../ens/.env --env-file=.env.bloxchain"
+node $E scripts/particle-demo.mjs status            # balances, account, roles, request status
+node $E scripts/particle-demo.mjs mint --send       # owner: BasicFactory.cloneBlox(owner, broadcaster, recovery, 86400)
+node $E scripts/particle-demo.mjs fund --send       # owner: gas for agent/outsider/broadcaster, 0.0015 ETH budget
+node $E scripts/particle-demo.mjs roles --send      # owner signs, broadcaster relays the role batch
+node $E scripts/particle-demo.mjs request --send    # ALLOWED: agent requests 0.0003 ETH to itself
+node $E scripts/particle-demo.mjs reject --send     # REJECTED: outsider sends the identical call -> NoPermission
+node $E scripts/particle-demo.mjs self-approve --send  # REJECTED: agent approves its own request -> NoPermission
+node $E scripts/particle-demo.mjs approve --send    # owner, after the timelock (2026-12-05 12:25:23 UTC)
+node $E scripts/particle-demo.mjs approve --meta --send  # or now: owner signs, broadcaster relays
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/particle-verify.mjs  # the /sponsors check, locally
+```
 
-2. In the governed account, grant the designated request role the execution permission for `__bloxchain_native_transfer__()` and verify its role also permits `executeWithTimeLock` with `EXECUTE_TIME_DELAY_REQUEST`. The factory's registered native selector still needs the matching execution grant. Keep a separate test wallet outside that role. Record the role-configuration transaction. Recheck the role and preflight the payout request as each wallet before sending. [Bloxchain runtime roles](https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/docs/runtime-rbac.md) · [GuardController](https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/docs/guard-controller.md)
-3. From `/api/sponsors`, read `quote.wethWei` for a fresh in-budget quote. Prepare one payout request with a test recipient. This prints an unsigned Base Sepolia transaction with zero outer value and a fixed test payout inside the calldata.
-
-   ```bash
-   node scripts/particle-prepare.mjs request ACCOUNT_ADDRESS PAYEE_ADDRESS QUOTE_WETH_WEI
-   ```
-
-4. Simulate the identical call with the permitted wallet and the ungranted wallet. Confirm the rejection is `NoPermission`. Submit the permitted request and record the successful receipt and Bloxchain ledger ID. For the paired explorer proof, submit the identical request from the ungranted test wallet with explicit gas after reviewing the expected revert. A reverted testnet transaction still consumes testnet gas. Change only the sender. Keep both hashes. Let the timelock expire before any later approval, and check the internal ledger status if you record a completed payout.
-5. Set the public values `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX` and `BLOXCHAIN_REJECTED_TX` in Vercel. Redeploy the target environment and verify the evidence page shows the two linked receipts. If the RPC cannot replay the rejection at the prior block, configure an archive-capable `BASE_SEPOLIA_RPC_URL`. Submit the [ParticleCS feedback form](https://forms.gle/DKkTisEkeEeh7nay7).
+1. `BasicAccount.MIN_TIME_LOCK_PERIOD` is 1 day, so a shorter timelock reverts `InvalidTimeLockPeriod`. The direct approval (`approveTimeLockExecution`) reverts `BeforeReleaseTime` until the release time. The meta-transaction approval (`approveTimeLockExecutionWithMetaTx`) is not time-bound by design: it needs the owner's EIP-712 signature and the broadcaster's relay, so the video can show approval live.
+2. The role batch is one owner-signed `roleConfigBatchRequestAndApprove` relayed by the broadcaster: create `INVOKA_BUYER_AGENT` (max 1 wallet), add the agent, grant it `EXECUTE_TIME_DELAY_REQUEST` on `executeWithTimeLock` and on the native-transfer selector, grant the owner approve/cancel and sign-approve/sign-cancel on native transfer, and grant the broadcaster execute-approve/execute-cancel on native transfer. Bloxchain 1.1.0 does not whitelist native-transfer payees (`ADD_TARGET_TO_WHITELIST` reverts `NotSupported`), so the owner checks the payee when approving.
+3. Set the public values in Vercel and redeploy: `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX` and the optional `BLOXCHAIN_SELF_APPROVAL_TX` (values in the README). Verification replays the rejections at the prior block, which the public `https://sepolia.base.org` RPC serves; set an archive-capable `BASE_SEPOLIA_RPC_URL` if another RPC cannot. Submit the [ParticleCS feedback form](https://forms.gle/DKkTisEkeEeh7nay7) with the Bloxchain section of `FEEDBACK.md`.
 
 ## Submission walkthrough
 
 1. Start with the lab's job and spending cap. Resolve the provider from the ENS name with no endpoint supplied by the operator.
 2. Show the exact-output price, Base Sepolia pool and buyer approval decision, then the Uniswap swap tx and the x402 payment tx of the same run. Keep the quote and the payout proof within the same test workflow.
-3. Show the governed account and both transaction receipts. State whether the payout is queued or settled.
+3. Show the governed account on `/sponsors` and Basescan: the agent's allowed request (queued, ledger #2), the outsider's identical request reverted with `NoPermission`, and the agent's self-approval reverted with `NoPermission`. Then show the owner's approval (signed now with `approve --meta`, or direct after the timelock) and the agent's balance rising by 0.0003 ETH.
 4. Run the GC-MS sample. Show the chromatogram and the input, code and result hashes on the report. Include the Vercel URL, exact public branch/commit, relevant contract and code links, and the required feedback links in the submission.
 
 Primary implementation references are the [Uniswap deployment registry](https://developers.uniswap.org/deployments), the [Uniswap Base v3 deployment guide](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments), and the [Bloxchain official address catalog](https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/official-deployed-addresses.json).

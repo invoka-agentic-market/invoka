@@ -22,3 +22,29 @@ What slowed us down:
 - Including the block number in quote examples would make agent decision evidence easier to reproduce.
 
 This file is submitted through the [Uniswap Developer Feedback Form](https://developers.uniswap.org/hackathon-feedback) as part of the prize entry.
+
+## Bloxchain
+
+Invoka keeps the lab's purchasing budget in a Bloxchain `BasicAccount` on Base Sepolia, minted through the official `BasicFactory` with `@bloxchain/contracts` 2.0.0 and `@bloxchain/sdk` 2.0.2. The buyer agent (`concierge.labagents.eth`) holds one runtime role that can only request a native-ETH top-up (`executeWithTimeLock` with the native-transfer selector). The owner approves after the 1-day timelock, or at once by signing an approval that the broadcaster relays. A wallet with no role sent the identical request and was reverted with `NoPermission`. So was the agent when it tried to approve its own request. The code is in [particle-demo.mjs](web/scripts/particle-demo.mjs) and [particle.ts](web/src/lib/particle.ts). Every tx is listed in the [README](README.md#sponsor-integrations-bloxchain), and the live view is at [invoka-iota.vercel.app/sponsors](https://invoka-iota.vercel.app/sponsors).
+
+What worked well:
+
+- `official-deployed-addresses.json` ships in the contracts package. `resolveOfficialNetwork`, `getOfficialBasicMint` and `basicFactorySendGasLimit` give the factory, template and send gas without copying addresses. Checking the factory's `implementation()` and `isClone` makes "official" verifiable from a web page.
+- Custom errors carry the caller: `NoPermission(address)` decodes from a plain `eth_call`. A rejection can be proved by replaying the reverted tx at the block before it.
+- `generateUnsignedMetaTransactionForNew/ForExisting` return the EIP-712 digest. We check it against `hashTypedData(buildMetaTxTypedData(...))` before the owner signs, so a version or encoding mismatch fails before any gas is spent.
+- `txIdFromReceipt` and `readInnerOutcomes` make "outer tx succeeded, inner op failed" visible. `resolveHandlerForSelectors` removed the guesswork around `handlerForSelectors`.
+- "Five things the revert will teach you" explained whitelist vs permission and meta-approve vs timelock better than the API reference.
+
+What slowed us down:
+
+- `ROLES` from the SDK is wrong with viem 2.58: `ROLES.OWNER_ROLE` is the hex of the hex string (`0x3078623139…`), not `keccak256("OWNER_ROLE")`. `CORE_ROLE_HASHES` is correct. A role batch built with `ROLES` would target a role that does not exist.
+- Mint gas has little headroom on Base Sepolia. `estimateGas` for `cloneBlox` returns exactly 16,777,216, the cap. Binary search with `eth_call` shows the mint needs about 16.67M, so the margin is about 110k gas. A slightly larger template or a gas-schedule change would stop the official mint from fitting.
+- The only official template has `MIN_TIME_LOCK_PERIOD = 1 day`. For a hackathon demo, the timelock path cannot be shown end to end in one session. A documented testnet template with a short floor would help, or a note that pointed to the meta-approve path for demos.
+- Native-transfer payees cannot be whitelisted in 1.1.0 (`ADD_TARGET_TO_WHITELIST` reverts `NotSupported`). We wanted the agent to request top-ups only to its own address. We could only restrict who may request, not to whom. A per-role payee restriction would make agent budgets much safer. Failing that, a documented hook recipe would help.
+- `flowReadiness` cannot report a native-transfer flow as open. It needs `targets`, an empty list fails closed, and the docs say not to pass native payees. We checked with direct reads and simulations instead.
+- Ledger reads such as `getTransaction` and `getActiveRolePermissions` are role-gated. A public evidence page has to `eth_call` as a role holder (we read as the owner). A public read of a tx record's status would make on-chain evidence easier to show to third parties.
+- `roleConfigBatchRequestAndApprove` succeeds even when the batch fails inside the account. We dry-ran `executeRoleConfigBatch` with an `eth_call` from the account's own address before relaying. Documenting that preflight, or offering an SDK helper for it, would save a wasted transaction.
+- The RuntimeRBAC guide's batch example is pseudo-code (`encodeAbiParameters(['string', …])`, `signMessage({ raw })`) and does not match the SDK encoders. Those encoders take unused `client`/`definitionAddress` arguments (`encodeCreateRole(null, null, name, max)`). A runnable viem example (mint → role batch → request → approve) would have saved hours.
+- `BasicFactory.sol`'s header still says "No official deployment is declared", while the shipped catalog declares it official on many networks.
+
+This file is submitted through the [Bloxchain Builder Feedback Form](https://forms.gle/DKkTisEkeEeh7nay7) as part of the prize entry.
