@@ -39,8 +39,7 @@ const CHAIN_IDS: Record<string, number> = { "eip155:84532": 84532, "eip155:8453"
 const raw = (process.env.AGENT_PRIVATE_KEY ?? "").trim().replace(/^["']|["']$/g, "");
 const account = raw ? privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex) : null;
 export const agentAddress = account?.address ?? null;
-export const maxPerRun = process.env.AGENT_MAX_PER_RUN || "2.00";
-const MAX_PER_RUN = maxPerRun;
+const MAX_PER_RUN = process.env.AGENT_MAX_PER_RUN || "2.00";
 
 export const encode = (data: unknown) => Buffer.from(JSON.stringify(data)).toString("base64");
 export function decode<T>(value: string | null): T | null {

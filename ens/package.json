@@ -12,7 +12,6 @@
     "describe": "tsx src/cli.ts describe",
     "run-service": "tsx src/cli.ts run",
     "mcp": "tsx src/mcp.ts",
-    "concierge": "tsx src/concierge.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

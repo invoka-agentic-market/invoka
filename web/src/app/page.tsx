@@ -66,8 +66,7 @@ interface Report {
 
 interface AgentInfo {
   enabled: boolean;
-  name?: string;
-  reason?: "not_configured" | "unavailable";
+  name: string;
   address?: string;
   nameVerified?: boolean;
   balance?: string | null;
@@ -679,9 +678,7 @@ export default function HomePage() {
                   <dd className="text-right font-mono text-gray-400">{short(agentInfo.address)}</dd>
                 </dl>
               ) : (
-                <p className="text-xs text-gray-400">
-                  {agentInfo?.reason === "unavailable" ? "The buyer agent is offline right now." : "No buyer agent is connected."}
-                </p>
+                <p className="text-xs text-gray-400">Set AGENT_PRIVATE_KEY in web/.env to let the agent pay services.</p>
               )}
               <p className="text-[11px] text-gray-500">
                 Pays services with x402 after checking their ENS records. It never pays more than its limit.
