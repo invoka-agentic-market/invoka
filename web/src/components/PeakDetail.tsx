@@ -363,7 +363,15 @@ export const PeakDetail: React.FC<PeakDetailProps> = ({ sample, peakNumber, matc
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div className="bg-white rounded-lg p-2 shadow-sm">
           {zoom ? (
-            <PlotlyChart data={zoom.data} layout={zoom.layout} className="w-full h-72" />
+            <PlotlyChart
+              data={zoom.data}
+              layout={zoom.layout}
+              className="w-full h-72"
+              onPlotClick={(x) => {
+                const hit = peaks.find((p) => x >= p.rt_start_min && x <= p.rt_end_min);
+                if (hit && hit.peak_number !== peakNumber) onSelect(hit.peak_number);
+              }}
+            />
           ) : (
             <div className="h-72 flex items-center justify-center text-sm text-gray-500">No chromatogram data.</div>
           )}

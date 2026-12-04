@@ -385,7 +385,7 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
       paper_bgcolor: "white",
       plot_bgcolor: "white",
       margin: { l: 60, r: 15, t: 40, b: 45 },
-      hovermode: "closest",
+      hovermode: "x",
       dragmode: "zoom",
       // Keep the user's zoom when the selection changes.
       uirevision: activeSample.filename,
@@ -406,15 +406,16 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
   ]);
 
   // A click anywhere on a peak selects it; stacked and overlay views tell the sample by trace.
+  const singleView = !isMultiFile || multiMode === "peaks";
+  // Single-sample view: any click in the plot (on the peak, its shading or its label) picks it.
+  const handlePlotClick = (x: number) => {
+    if (!onSelectPeak || !singleView) return;
+    const idx = isMultiFile ? selectedSampleIdx : 0;
+    const n = peakAt(samples[idx], x);
+    if (n != null) onSelectPeak(idx, n);
+  };
   const handleClick = (point: ChartClick) => {
-    if (!onSelectPeak) return;
-    if (!isMultiFile || multiMode === "peaks") {
-      const idx = isMultiFile ? selectedSampleIdx : 0;
-      const n = peakAt(samples[idx], point.x);
-      if (n != null) onSelectPeak(idx, n);
-      return;
-    }
-    if (multiMode === "difference") return;
+    if (!onSelectPeak || singleView || multiMode === "difference") return;
     const idx = point.curveNumber;
     const sample = samples[idx];
     if (!sample) return;
@@ -501,6 +502,7 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
             config={CHART_CONFIG}
             className="w-full h-96"
             onPointClick={handleClick}
+            onPlotClick={handlePlotClick}
           />
           <p className="text-xs text-gray-500 mt-2 text-center">
             Click a peak to see it below. Drag to zoom, double-click to reset.
