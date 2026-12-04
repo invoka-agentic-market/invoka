@@ -57,7 +57,56 @@
       "url": "https://sepolia.etherscan.io/tx/0x39e2f2762b6695e958466700a2a74cbf46e9a6c1f9591cb3ade0347a6688542d",
       "block": "12267548",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:15:49.983Z",
+      "step": "ERC-8004 identities in 0x8004A818BFB912233c491871b3d84c89A494BD9e: register gcms-profile.labagents.eth as agent #11577 (845-byte data: URI)",
+      "hash": "0xb0649077e4cf68357b0dc4f578e4339bb531e0d15d43a71468fab2dd00d03d1d",
+      "url": "https://sepolia.etherscan.io/tx/0xb0649077e4cf68357b0dc4f578e4339bb531e0d15d43a71468fab2dd00d03d1d",
+      "block": "12267551",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:16:03.338Z",
+      "step": "ERC-8004 identities in 0x8004A818BFB912233c491871b3d84c89A494BD9e: register gcms-identify.labagents.eth as agent #11578 (845-byte data: URI)",
+      "hash": "0x9d35885f705b837808325595fb9f108b7d35442983649cd255755ec870ef8457",
+      "url": "https://sepolia.etherscan.io/tx/0x9d35885f705b837808325595fb9f108b7d35442983649cd255755ec870ef8457",
+      "block": "12267552",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:16:16.732Z",
+      "step": "ERC-8004 identities in 0x8004A818BFB912233c491871b3d84c89A494BD9e: register gcms-compare.labagents.eth as agent #11579 (857-byte data: URI)",
+      "hash": "0xde5fd6c75b75893dd5e341a378bb6e3f78e15650a63a638ba5b9b3cbadd20474",
+      "url": "https://sepolia.etherscan.io/tx/0xde5fd6c75b75893dd5e341a378bb6e3f78e15650a63a638ba5b9b3cbadd20474",
+      "block": "12267553",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:16:30.046Z",
+      "step": "ERC-8004 identities in 0x8004A818BFB912233c491871b3d84c89A494BD9e: register concierge.labagents.eth as agent #11580 (685-byte data: URI)",
+      "hash": "0x497a084e9d48e53a5b443149c55149abaee454ea77fa52edca5b88373b0625a6",
+      "url": "https://sepolia.etherscan.io/tx/0x497a084e9d48e53a5b443149c55149abaee454ea77fa52edca5b88373b0625a6",
+      "block": "12267554",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:16:43.400Z",
+      "step": "ERC-8004 identities in 0x8004A818BFB912233c491871b3d84c89A494BD9e: set agent #11580's wallet to 0xa888841a5eF670Fe103BD050a6386800daAA8A94 (signed by that wallet, valid 4 min)",
+      "hash": "0x798794f457e299feeb5fda95289dfbf16faa5e794e890989ab31381776dd2e9d",
+      "url": "https://sepolia.etherscan.io/tx/0x798794f457e299feeb5fda95289dfbf16faa5e794e890989ab31381776dd2e9d",
+      "block": "12267555",
+      "status": "success"
     }
   ],
-  "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c"
+  "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",
+  "erc8004": {
+    "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "agents": {
+      "gcms-profile.labagents.eth": 11577,
+      "gcms-identify.labagents.eth": 11578,
+      "gcms-compare.labagents.eth": 11579,
+      "concierge.labagents.eth": 11580
+    }
+  }
 }
