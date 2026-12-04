@@ -18,14 +18,15 @@ const particleStatus = {
 };
 
 export default async function SponsorStatus() {
-  const { service, quote, particle, decision } = await getSponsorPlan();
+  const { service, quote, uniswap, particle, decision } = await getSponsorPlan();
+  const swap = uniswap.swap;
   return (
     <main className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-8 sm:py-12">
       <header className="space-y-3">
         <a href="/" className="text-sm text-blue-300 hover:underline">← Invoka</a>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Sponsor integration status</h1>
         <p className="max-w-2xl text-sm leading-relaxed text-gray-300">
-          Testnet evidence for ENS discovery, Uniswap funding quotes and ParticleCS governance.
+          Testnet evidence for ENS discovery, Uniswap funding swaps and ParticleCS governance.
         </p>
       </header>
       <section className="rounded-xl border border-blue-900 bg-blue-950/40 p-5" aria-label="Purchasing integration status">
@@ -43,7 +44,20 @@ export default async function SponsorStatus() {
           </p>
         </section>
         <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
-          <h2 className="font-semibold">Uniswap · Funding quote</h2>
+          <h2 className="font-semibold">Uniswap · Funding swap</h2>
+          <p className="text-sm text-gray-300">
+            {uniswap.funding === "off"
+              ? "Funding swaps are off: the agent pays only from the USDC it holds."
+              : uniswap.funding === "swap"
+                ? "Before each payment the agent buys exactly the price in USDC with ETH (exact output)."
+                : "If the agent is short of USDC, it buys exactly the missing amount with ETH before paying (exact output)."}
+          </p>
+          {swap && (
+            <p className="text-sm text-gray-300">
+              Recorded swap: {formatEther(BigInt(swap.ethInWei))} ETH → {formatUnits(BigInt(swap.tokenOutUnits), 6)} USDC{" "}
+              <a href={`${explorer}/tx/${swap.hash}`} className="text-blue-300 hover:underline">on Basescan</a>
+            </p>
+          )}
           {quote ? (
             <>
               <p className="text-sm text-gray-300">
