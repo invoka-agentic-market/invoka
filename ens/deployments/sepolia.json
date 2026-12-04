@@ -241,6 +241,38 @@
       "url": "https://sepolia.etherscan.io/tx/0xa2df8a50c3d2e2bceed49ac6ca3644c74a6d65968b0ab75d14e27127c6868432",
       "block": "12271430",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:50:48.000Z",
+      "step": "web app POST /api/agents (registrar): set up e2e-lab.agents.labagents.eth's own resolver 0xa22da968009E88C6cacE6B993Bf5BC9E29B9aF59 (owner 0xaBaf7aE7092D177AEe4ab971fA3EdB8bB9c0BBDA, agent may set only xyz.invoka.last-purchase)",
+      "hash": "0x567521a9cd8cd9989428fc894e91d8361938597594b385f98f9f2c8f5b67d76e",
+      "url": "https://sepolia.etherscan.io/tx/0x567521a9cd8cd9989428fc894e91d8361938597594b385f98f9f2c8f5b67d76e",
+      "block": "12271483",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:51:12.000Z",
+      "step": "web app POST /api/agents (registrar): register e2e-lab.agents.labagents.eth to 0xaBaf7aE7092D177AEe4ab971fA3EdB8bB9c0BBDA",
+      "hash": "0xf3192de8cc5726deda37ecc35f46cfa76fd90a0c87d7feb8df02c21bb4a49165",
+      "url": "https://sepolia.etherscan.io/tx/0xf3192de8cc5726deda37ecc35f46cfa76fd90a0c87d7feb8df02c21bb4a49165",
+      "block": "12271485",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:51:24.000Z",
+      "step": "web app POST /api/agents (registrar): 0.00005 SepoliaETH to the agent 0x555dfeC04B9055f68c2bF621edA0B67EB46f8C37 for its record writes",
+      "hash": "0xb07ab37d2ad91d9f3c12dc7efb622f5703e126040d5c4112cdf21d81f85b279a",
+      "url": "https://sepolia.etherscan.io/tx/0xb07ab37d2ad91d9f3c12dc7efb622f5703e126040d5c4112cdf21d81f85b279a",
+      "block": "12271486",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:52:12.000Z",
+      "step": "web app recordPurchaseOnEns: e2e-lab.agents.labagents.eth's agent records its paid gcms-profile run (Base Sepolia 0xa6bf3299…) with its own key",
+      "hash": "0xa66aa0e498c3059c161a5bed16d7b9fd157e30f1b49d12027b7185e1c8bda0a4",
+      "url": "https://sepolia.etherscan.io/tx/0xa66aa0e498c3059c161a5bed16d7b9fd157e30f1b49d12027b7185e1c8bda0a4",
+      "block": "12271489",
+      "status": "success"
     }
   ],
   "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",
@@ -262,6 +294,11 @@
         "owner": "0x16616060D33a22D13ECBc6916D0Ab6154c07FD76",
         "agent": "0x903EBd57663C7D6aA1DD6e8035f3c168CB9EDeB1",
         "resolver": "0x38b5eb95ad3ff7bED3e001dFF1795f3914491DD6"
+      },
+      "e2e-lab.agents.labagents.eth": {
+        "owner": "0xaBaf7aE7092D177AEe4ab971fA3EdB8bB9c0BBDA",
+        "agent": "0x555dfeC04B9055f68c2bF621edA0B67EB46f8C37",
+        "resolver": "0xa22da968009E88C6cacE6B993Bf5BC9E29B9aF59"
       }
     }
   }

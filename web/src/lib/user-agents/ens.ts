@@ -227,7 +227,7 @@ function resolverInit(name: string, owner: Address, agent: Address, maxPerRun: s
   const calls: Hex[] = [
     encodeFunctionData({ abi: resolverAbi, functionName: "setAddress", args: [n, BigInt(60), agent] }),
     encodeFunctionData({ abi: resolverAbi, functionName: "setAddress", args: [n, BASE_COIN, agent] }),
-    setText("description", `Buyer agent owned by ${owner}. It pays for Invoka lab analyses with x402 (USDC on Base Sepolia).`),
+    setText("description", `Buyer agent owned by ${getAddress(owner)}. It pays for Invoka lab analyses with x402 (USDC on Base Sepolia).`),
     ...(url ? [setText("url", url)] : []),
     setText(`${RECORD_PREFIX}.role`, "buyer"),
     setText(MAX_PER_RUN_KEY, maxPerRun),
