@@ -104,6 +104,8 @@ def service_urls(service: Service, settings: Settings) -> dict[str, str]:
         "run": f"{base}/run-demo" if settings.demo_only else f"{base}/run",
         "reports": f"{base}/reports",
         "mcp": f"{settings.public_url}/mcp",
+        "a2a": f"{base}/a2a",
+        "a2a_card": f"{base}/.well-known/agent-card.json",
     }
     if not settings.demo_only:
         urls["run_from_urls"] = f"{base}/run-from-urls"
@@ -198,6 +200,7 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         "agent-context": agent_context,
         "agent-endpoint[mcp]": urls["mcp"],
         "agent-endpoint[web]": urls["manifest"],
+        "agent-endpoint[a2a]": urls["a2a_card"],
         f"{RECORD_PREFIX}.service": json.dumps(compact, separators=(",", ":")),
         f"{RECORD_PREFIX}.code": code_sha256(),
         f"{RECORD_PREFIX}.reports": urls["reports"],
