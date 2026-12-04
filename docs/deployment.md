@@ -7,15 +7,17 @@ The project `invoka-agentic-market` under `martelaxes-projects` deploys `web/` (
 | Item | Verified on December 3, 2026 |
 | --- | --- |
 | Production | [invoka-agentic-market.vercel.app](https://invoka-agentic-market.vercel.app) |
-| Protected Preview | [Preview deployment](https://invoka-agentic-market-rmvzfx2do-martelaxes-projects.vercel.app) |
-| Deployed source | `b31b0b5` on `master` |
-| Production deployment ID | `dpl_9L1U4xzEuZdMg1EE3egLcXrek2Xr` |
+| Protected Preview | [Preview deployment](https://invoka-agentic-market-2xc7ir6e1-martelaxes-projects.vercel.app) |
+| Deployed source | `d9b08fb` on `master` |
+| Production deployment ID | `dpl_ERgR1Y3AWbe3qhBm2KUNB2xyjqTm` |
 | Synthetic result | [Report c6dacf8437993f9e](https://invoka-agentic-market.vercel.app/reports/c6dacf8437993f9e) |
-| Sponsor evidence | [Lab purchasing demo](https://invoka-agentic-market.vercel.app/sponsors) · [Evidence JSON](https://invoka-agentic-market.vercel.app/api/sponsors) |
+| Sponsor evidence | [Sponsor integration status](https://invoka-agentic-market.vercel.app/sponsors) · [Evidence JSON](https://invoka-agentic-market.vercel.app/api/sponsors) |
 
-Preview and Production passed wallet sign-in, private upload, Gemini service selection, the Python-generated AI report, and the Uniswap quote. The private report chat also passed with Nebius Deep reasoning, including a 404 when a second wallet attempted to use the report. The previous release verified two distinct uploads, reopening after refresh and private downloads, including a 5,206,622-byte input. Wallet sessions and the internal API proxy have separate secrets for Preview and Production.
+Preview and Production passed the homepage check for **Analyze my sample** and wallet connection. The sponsor integration status is linked inside **Try the public sample**. The public sample, API health, and live Uniswap quote also passed.
 
-For a rollback to the preceding release, use `dpl_HL1cwJ7eKBbxYjuF7yhDnJPsbGRT` (source `2947b96`). Deployments currently use manual source uploads or the linked CLI. The Vercel project has no Git integration.
+The preceding AI release verified signed-in private upload, Gemini service selection and report generation, and Nebius Deep reasoning with a 404 for a second wallet. The private analysis release verified two distinct uploads, reopening after refresh, and private downloads, including a 5,206,622-byte input.
+
+For a rollback to the preceding release, use `dpl_9L1U4xzEuZdMg1EE3egLcXrek2Xr` (source `b31b0b5`). Deployments currently use manual source uploads or the linked CLI. The Vercel project has no Git integration.
 
 ## Demo mode
 
