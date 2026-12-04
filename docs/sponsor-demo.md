@@ -46,6 +46,7 @@ node $E scripts/particle-demo.mjs approve --meta --send  # done: owner signs, br
 node $E scripts/particle-demo.mjs approve --id 3 --meta --send  # the open request #3 (filed by the app), live in the video
 node $E scripts/particle-demo.mjs approve --id 3 --send  # or direct, after its timelock (2026-12-05 13:06:27 UTC)
 node $E scripts/particle-demo.mjs request --force --send  # another agent request for a demo (logged under "requests")
+SESSION_SECRET=... node --env-file=../ens/.env --env-file=.env.bloxchain scripts/approvals-check.mjs --id N  # the /approvals routes (done for #4)
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/particle-verify.mjs  # the /transparency check, locally
 ```
 
@@ -57,7 +58,7 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/particle-verify.mjs 
 
 1. Start with the lab's job and spending cap. Resolve the provider from the ENS name with no endpoint supplied by the operator.
 2. Show the exact-output price, Base Sepolia pool and buyer approval decision, then the Uniswap swap tx and the x402 payment tx of the same run. Keep the quote and the payout proof within the same test workflow.
-3. Show the governed account on `/transparency` and Basescan: the agent's allowed request (queued, ledger #2), the outsider's identical request reverted with `NoPermission`, and the agent's self-approval reverted with `NoPermission`. Then show the owner's approval of #2 and the payout (the card's lifecycle list). For a live moment, show the run step where the agent filed (or is waiting on) its own top-up request, then approve it with `approve --id 3 --meta --send` and refresh `/transparency`: the open request disappears and the agent's balance rises by 0.0003 ETH.
+3. Show the governed account on `/transparency` and Basescan: the agent's allowed request (queued, ledger #2), the outsider's identical request reverted with `NoPermission`, and the agent's self-approval reverted with `NoPermission`. Then show the owner's approval of #2 and the payout (the card's lifecycle list). For a live moment, show the run step where the agent filed (or is waiting on) its own top-up request, follow "Open approvals →", sign in with the owner's wallet and click **Approve** on #3. The wallet asks for one signature (on Base Sepolia, no gas). The page shows the relayed tx, #3 moves to "approved and paid", and the agent's balance rises by 0.0003 ETH. The CLI fallback is `approve --id 3 --meta --send`.
 4. Run the GC-MS sample. Show the chromatogram and the input, code and result hashes on the report. Include the Vercel URL, exact public branch/commit, relevant contract and code links, and the required feedback links in the submission.
 
 Primary implementation references are the [Uniswap deployment registry](https://developers.uniswap.org/deployments), the [Uniswap Base v3 deployment guide](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments), and the [Bloxchain official address catalog](https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/official-deployed-addresses.json).

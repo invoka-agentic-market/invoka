@@ -153,6 +153,30 @@
       "block": 67338593,
       "gasUsed": "368403",
       "explorer": "https://sepolia.basescan.org/tx/0x4dbef2cbf6fef27fe61eae70cacdbbaf89c526fa9f00195f53e0016cb075ccd0"
+    },
+    {
+      "step": "request-extra",
+      "what": "ALLOWED: the agent (concierge.labagents.eth) requests a 0.0003 ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner",
+      "chainId": 84532,
+      "hash": "0xf923947eca976f1169457edba824453f9167a73bb89f01aed369e28775d830c1",
+      "from": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "success",
+      "block": 67456229,
+      "gasUsed": "351303",
+      "explorer": "https://sepolia.basescan.org/tx/0xf923947eca976f1169457edba824453f9167a73bb89f01aed369e28775d830c1"
+    },
+    {
+      "step": "approve-app",
+      "what": "Owner approves request #4 from the Approvals page's code path: the owner signs the EIP-712 approval, /api/approvals/relay checks it and the broadcaster relays approveTimeLockExecutionWithMetaTx; the account pays the agent",
+      "chainId": 84532,
+      "hash": "0xb3884403606440e48d92f1f70072af4388aa1413f9c46af9e49239e446c6eee3",
+      "from": "0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "success",
+      "block": 67456399,
+      "gasUsed": "184919",
+      "explorer": "https://sepolia.basescan.org/tx/0xb3884403606440e48d92f1f70072af4388aa1413f9c46af9e49239e446c6eee3"
     }
   ],
   "account": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
@@ -191,6 +215,18 @@
       "releaseTime": 1796475987,
       "releaseTimeIso": "2026-12-05T13:06:27.000Z",
       "filedBy": "app (src/lib/particle-topup.ts)"
+    },
+    {
+      "txId": "4",
+      "hash": "0xf923947eca976f1169457edba824453f9167a73bb89f01aed369e28775d830c1",
+      "valueWei": "300000000000000",
+      "payee": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "releaseTime": 1796499514,
+      "releaseTimeIso": "2026-12-05T19:38:34.000Z",
+      "approvedBy": "0xb3884403606440e48d92f1f70072af4388aa1413f9c46af9e49239e446c6eee3",
+      "approvedVia": "/api/approvals/relay",
+      "status": "COMPLETED",
+      "agentBalanceDeltaWei": "300000000000000"
     }
   ]
 }

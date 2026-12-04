@@ -201,6 +201,7 @@ export default async function Transparency() {
                   </li>
                 ))}
               </ul>
+              <a href="/approvals" className="text-blue-300 hover:underline">Open approvals →</a>
             </div>
           )}
           {particle?.account && (

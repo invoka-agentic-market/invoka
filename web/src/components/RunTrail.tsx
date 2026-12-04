@@ -186,6 +186,7 @@ export function RunTrail({
     blox.state = topUp.title.startsWith("Lab budget is empty") ? "warn" : "waiting";
     blox.text = topUp.detail;
     blox.links = [
+      ...(blox.state === "waiting" ? [{ label: "Open approvals →", href: "/approvals", className: "text-violet-200 font-medium" }] : []),
       ...(topUp.link ? [{ label: topUp.title.startsWith("Asked") ? "Request on Basescan ↗" : "Governed account ↗", href: topUp.link, className: "text-violet-300" }] : []),
     ];
   } else {
