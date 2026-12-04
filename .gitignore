@@ -10,3 +10,7 @@ api/data/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Any local env file (for example test wallets in web/.env.bloxchain), except the examples
+.env.*
+!.env.example
