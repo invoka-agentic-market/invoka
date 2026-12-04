@@ -3,8 +3,10 @@
 import React, { useMemo, useState } from "react";
 import type { Annotations, Data, Layout } from "plotly.js";
 import { PlotlyChart } from "./PlotlyChart";
+import { formatPpm, matchScore } from "@/lib/identification";
 import type {
   LibraryMatchEntry,
+  MassCandidateEntry,
   SampleAnalysis,
   SpectrumPoint,
   TopSpectrumEntry,
@@ -13,6 +15,116 @@ import type {
 interface MassSpectraViewerProps {
   samples: SampleAnalysis[];
   libraryMatches: LibraryMatchEntry[];
+  massCandidates?: MassCandidateEntry[];
+}
+
+/** Name, score, formula, PubChem link and structure of a library match. */
+function MatchDetails({ match }: { match: LibraryMatchEntry }) {
+  const pc = match.pubchem;
+  const score = matchScore(match);
+  const formula = pc?.formula ?? match.formula;
+  return (
+    <div className="bg-gray-900 border border-gray-700 rounded-lg p-3 text-xs text-gray-300 space-y-2 md:w-64 shrink-0">
+      <div className="text-[10px] uppercase tracking-wide text-gray-500">
+        Library match{match.library_source ? ` · ${match.library_source}` : ""}
+      </div>
+      <div className="text-sm font-semibold text-cyan-300 break-words">{match.match_name}</div>
+      <dl className="grid grid-cols-[auto,1fr] gap-x-2 gap-y-0.5">
+        {score != null && (
+          <>
+            <dt className="text-gray-500">Score</dt>
+            <dd>{score} / 1000</dd>
+          </>
+        )}
+        {match.reverse_score != null && (
+          <>
+            <dt className="text-gray-500">Reverse</dt>
+            <dd>{Math.round(match.reverse_score)}</dd>
+          </>
+        )}
+        {formula && (
+          <>
+            <dt className="text-gray-500">Formula</dt>
+            <dd className="font-mono">{formula}</dd>
+          </>
+        )}
+        {pc?.monoisotopic_mass != null && (
+          <>
+            <dt className="text-gray-500">Mono. mass</dt>
+            <dd>{pc.monoisotopic_mass.toFixed(4)}</dd>
+          </>
+        )}
+        {pc?.iupac_name && (
+          <>
+            <dt className="text-gray-500">IUPAC</dt>
+            <dd className="break-words">{pc.iupac_name}</dd>
+          </>
+        )}
+      </dl>
+      {pc?.image_url && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={pc.image_url}
+          alt={`Structure of ${match.match_name}`}
+          width={200}
+          height={200}
+          loading="lazy"
+          className="bg-white rounded mx-auto"
+        />
+      )}
+      {pc?.url && (
+        <a
+          href={pc.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block text-cyan-400 hover:text-cyan-300 underline decoration-dotted"
+        >
+          PubChem CID {pc.cid}
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** Exact-mass candidates of an unmatched peak, clearly labelled as such. */
+function CandidateDetails({ entries }: { entries: MassCandidateEntry[] }) {
+  if (!entries.some((e) => e.candidates.length > 0)) return null;
+  return (
+    <div className="bg-gray-900 border border-amber-800/60 rounded-lg p-3 text-xs text-gray-300 space-y-2">
+      <div className="text-[11px] font-semibold text-amber-300">
+        Candidates by exact mass (not identified)
+      </div>
+      {entries.map((e) => (
+        <div key={e.assumption} className="space-y-0.5">
+          <div className="text-gray-500">
+            Base peak m/z {e.ion_mz.toFixed(4)} as {e.assumption} → neutral mass {e.neutral_mass.toFixed(4)}, ±{e.ppm} ppm
+          </div>
+          {e.candidates.length === 0 ? (
+            <div className="text-gray-600 pl-2">{e.error ?? "No PubChem compound in this window."}</div>
+          ) : (
+            <ul className="pl-2 space-y-0.5">
+              {e.candidates.map((c) => (
+                <li key={c.cid}>
+                  <a
+                    href={c.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-gray-200 hover:text-cyan-300 underline decoration-dotted"
+                  >
+                    {c.name}
+                  </a>
+                  <span className="text-gray-500">
+                    {" "}
+                    {c.formula ?? ""} · {formatPpm(c.ppm_error)} ppm
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 interface NormPoint {
@@ -156,6 +268,7 @@ function formatPeakLabel(spec: TopSpectrumEntry): string {
 export const MassSpectraViewer: React.FC<MassSpectraViewerProps> = ({
   samples,
   libraryMatches,
+  massCandidates = [],
 }) => {
   const hasMultipleSamples = samples.length > 1;
   const totalSpectraCount = samples.reduce(
@@ -419,10 +532,8 @@ export const MassSpectraViewer: React.FC<MassSpectraViewerProps> = ({
 
     let libPlot: { data: Data[]; layout: Partial<Layout> } | null = null;
     if (match && normLib.length > 0) {
-      const scoreText =
-        match.similarity_score !== null && match.similarity_score !== undefined
-          ? match.similarity_score.toFixed(3)
-          : "N/A";
+      const score = matchScore(match);
+      const scoreText = score != null ? `${score}/1000` : "N/A";
       libPlot = {
         data: [
           {
@@ -437,7 +548,7 @@ export const MassSpectraViewer: React.FC<MassSpectraViewerProps> = ({
         ],
         layout: {
           title: {
-            text: `<b>MoNA Match:</b> ${match.match_name} (Score: ${scoreText})`,
+            text: `<b>Library match:</b> ${match.match_name} (Score: ${scoreText})`,
             font: { size: 13 },
           },
           xaxis: { title: { text: "m/z" }, range: sharedRange },
@@ -456,6 +567,15 @@ export const MassSpectraViewer: React.FC<MassSpectraViewerProps> = ({
       libraryPlot: libPlot,
     };
   }, [selectedSinglePeak, singleSample, singleSampleIdx, matchesMap]);
+
+  const selectedMatch =
+    selectedSinglePeak && singleSampleIdx === 0
+      ? matchesMap.get(selectedSinglePeak.peak_number)
+      : undefined;
+  const selectedCandidates =
+    selectedSinglePeak && singleSampleIdx === 0
+      ? massCandidates.filter((e) => e.peak_number === selectedSinglePeak.peak_number)
+      : [];
 
   if (totalSpectraCount === 0) {
     return (
@@ -754,13 +874,20 @@ export const MassSpectraViewer: React.FC<MassSpectraViewerProps> = ({
             )}
 
             {libraryPlot && (
-              <div className="bg-white rounded-lg p-3 shadow-sm">
-                <PlotlyChart
-                  data={libraryPlot.data}
-                  layout={libraryPlot.layout}
-                  className="w-full h-80"
-                />
+              <div className="flex flex-col md:flex-row gap-3">
+                <div className="bg-white rounded-lg p-3 shadow-sm flex-1 min-w-0">
+                  <PlotlyChart
+                    data={libraryPlot.data}
+                    layout={libraryPlot.layout}
+                    className="w-full h-80"
+                  />
+                </div>
+                {selectedMatch && <MatchDetails match={selectedMatch} />}
               </div>
+            )}
+            {!libraryPlot && selectedMatch && <MatchDetails match={selectedMatch} />}
+            {!selectedMatch && selectedCandidates.length > 0 && (
+              <CandidateDetails entries={selectedCandidates} />
             )}
           </div>
         </div>

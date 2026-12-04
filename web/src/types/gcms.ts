@@ -65,11 +65,72 @@ export interface TopSpectrumEntry {
   spectrum_data: SpectrumPoint[];
 }
 
+/** PubChem record of a library match (looked up by InChIKey, else by name). */
+export interface PubChemRecord {
+  cid: number;
+  title?: string | null;
+  iupac_name?: string | null;
+  formula?: string | null;
+  monoisotopic_mass?: number | null;
+  smiles?: string | null;
+  url: string;
+  image_url?: string | null;
+}
+
+export interface LibraryAlternative {
+  match_name: string;
+  match_score?: number | null;
+  inchikey?: string | null;
+  formula?: string | null;
+}
+
 export interface LibraryMatchEntry {
   peak_number: number;
   match_name: string;
   similarity_score: number | null;
+  /** 0–1000, as NIST-style search software reports it. */
+  match_score?: number | null;
+  reverse_score?: number | null;
+  inchikey?: string | null;
+  formula?: string | null;
+  exact_mass?: number | null;
+  library_id?: string | null;
+  library_source?: string | null;
   library_spectrum?: SpectrumPoint[];
+  alternatives?: LibraryAlternative[];
+  pubchem?: PubChemRecord | null;
+}
+
+/** A PubChem compound with the right exact mass. A candidate, not an identification. */
+export interface MassCandidate {
+  cid: number;
+  name: string;
+  formula?: string | null;
+  monoisotopic_mass?: number | null;
+  ppm_error: number;
+  url: string;
+}
+
+export interface MassCandidateEntry {
+  peak_number: number;
+  rt_minutes?: number;
+  ion_mz: number;
+  /** Ion the base peak is assumed to be: "M+•", "[M+H]+", "M-•" or "[M-H]-". */
+  assumption: string;
+  neutral_mass: number;
+  ppm: number;
+  candidates: MassCandidate[];
+  error?: string;
+}
+
+export interface MassSearchInfo {
+  high_resolution: boolean;
+  rule?: string;
+  polarity?: string;
+  polarity_source?: string;
+  assumptions?: string[];
+  ppm?: number;
+  note?: string;
 }
 
 export interface SampleAnalysis {
@@ -231,6 +292,8 @@ export interface GcmsAnalysisResults {
   chromatograms_after_alignment: MultiChromatogramEntry[];
   retention_time_deviation: RetentionDeviationEntry[];
   library_matches: LibraryMatchEntry[];
+  mass_candidates?: MassCandidateEntry[];
+  mass_search?: MassSearchInfo | null;
   comparison?: SampleComparison | null;
   warnings?: string[];
 }

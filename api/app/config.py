@@ -66,6 +66,12 @@ class Settings:
     reasoning_api_key: str = ""
     reasoning_model: str = ""
     internal_api_secret: str = ""
+    # PubChem (gcms-identify only): names, formulas and structures for library matches, and
+    # exact-mass candidates for unmatched peaks of high-resolution runs. PUBCHEM_LOOKUPS=0 turns it off.
+    pubchem_lookups: bool = True
+    pubchem_timeout_seconds: float = 8.0
+    pubchem_max_mass_peaks: int = 10
+    pubchem_budget_seconds: float = 30.0
 
     @property
     def chain_id(self) -> int:
@@ -147,4 +153,5 @@ def get_settings() -> Settings:
         reasoning_api_key=os.getenv("NEBIUS_API_KEY", "").strip(),
         reasoning_model=os.getenv("NEBIUS_MODEL", "").strip(),
         internal_api_secret=os.getenv("INVOKA_INTERNAL_API_SECRET", ""),
+        pubchem_lookups=os.getenv("PUBCHEM_LOOKUPS", "1").strip() != "0",
     )

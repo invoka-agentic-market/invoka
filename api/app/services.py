@@ -18,6 +18,7 @@ from app.config import Settings
 from app.payments import X402_VERSION, accepts
 from app.gcms import analyze_gcms_files
 from app.mona import identify_top_peaks
+from app.pubchem import add_pubchem_results
 
 # Prefix for our own ENS text record keys (reverse-domain style).
 # Change it together with the project name.
@@ -25,7 +26,7 @@ RECORD_PREFIX = "xyz.invoka"
 DEMO_LABEL = "gcms-profile"
 
 _APP_DIR = Path(__file__).resolve().parent
-_CODE_FILES = ("gcms.py", "comparison.py", "mona.py", "services.py")
+_CODE_FILES = ("gcms.py", "comparison.py", "mona.py", "pubchem.py", "services.py")
 
 
 @dataclass(frozen=True)
@@ -314,6 +315,10 @@ async def run_service(
         )
     else:
         results["library_matches"] = []
+
+    # PubChem: records for library matches, exact-mass candidates for unmatched high-res peaks.
+    if service.identify and settings.pubchem_lookups:
+        await add_pubchem_results(results, paths[0], settings)
     return output
 
 
@@ -323,6 +328,9 @@ def summarize(output: dict[str, Any], top_n: int = 15) -> dict[str, Any]:
     matches = {
         m["peak_number"]: m for m in results.get("library_matches") or []
     }
+    mass_candidates: dict[Any, list[dict[str, Any]]] = {}
+    for entry in results.get("mass_candidates") or []:
+        mass_candidates.setdefault(entry.get("peak_number"), []).append(entry)
 
     samples = [
         {
@@ -351,6 +359,18 @@ def summarize(output: dict[str, Any], top_n: int = 15) -> dict[str, Any]:
         if match:
             row["match_name"] = match.get("match_name")
             row["similarity_score"] = match.get("similarity_score")
+        pubchem = (match or {}).get("pubchem") or {}
+        if pubchem.get("cid"):
+            row["pubchem_cid"] = pubchem["cid"]
+            row["formula"] = pubchem.get("formula")
+        candidates = [
+            f"{c.get('name')} ({c.get('formula')}, {entry.get('assumption')}, {c.get('ppm_error')} ppm)"
+            for entry in mass_candidates.get(p.get("peak_number"), [])
+            for c in entry.get("candidates") or []
+        ][:3]
+        if not match and candidates:
+            # Same exact mass only; not an identification.
+            row["exact_mass_candidates_not_identified"] = candidates
         top_peaks.append(row)
 
     summary: dict[str, Any] = {"samples": samples, "top_peaks": top_peaks}

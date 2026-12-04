@@ -24,7 +24,7 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 | ENS name | What it does | Files | Price |
 | --- | --- | --- | --- |
 | `gcms-profile.invoka.eth` | Finds and integrates peaks; returns a peak table (retention time, area %) | 1 | 0.50 USDC |
-| `gcms-identify.invoka.eth` | Peaks + compound identification against the MoNA spectral library | 1 | 1.00 USDC |
+| `gcms-identify.invoka.eth` | Peaks + compound identification against the MoNA spectral library, with PubChem names, formulas and structures, and exact-mass candidates for unmatched peaks of high-resolution runs | 1 | 1.00 USDC |
 | `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 | 1.00 USDC |
 
 ### How a GC-MS run is processed
@@ -36,6 +36,11 @@ The steps follow what GC-MS data-analysis software does ([api/app/gcms.py](api/a
 3. **Baseline.** A morphological opening over 60 s follows column bleed and drift under the peaks.
 4. **Peaks.** A peak must rise above the baseline by at least 5 × the noise (S/N ≥ 5) and by the noise-threshold % of the tallest peak. Its integration ends on the baseline (B) or in a valley shared with a neighbour (V). The table gives type (BB, BV, VV…), width at half height, height and area above the baseline, area % and S/N. Apex times are refined with a parabola through the top three scans.
 5. **Spectra.** Each peak's spectrum is its apex scan minus the scans where its integration starts and ends, which removes bleed and background ions. It is binned to nominal mass, then matched against MoNA for `gcms-identify`.
+6. **PubChem** (`gcms-identify` only, [api/app/pubchem.py](api/app/pubchem.py)). PubChem cannot search by spectrum, so it never names a peak by itself. It is used two ways:
+   - **Matched peaks.** Each library match is looked up by InChIKey, or by name when there is none. The report adds the PubChem CID, IUPAC name, formula, monoisotopic mass, SMILES, a link to the compound page and a structure image.
+   - **Unmatched peaks of high-resolution runs.** A run counts as high resolution when its m/z values have real third and fourth decimals and most base peaks sit more than 0.05 from a whole number. Unit-mass GC-MS data is never searched. For the 10 largest unmatched peaks, the base-peak ion is read as the molecular ion: M+• or [M+H]+ in positive mode, M-• or [M-H]- in negative mode (the polarity comes from the file). That gives a neutral mass, and PubChem is searched within ±5 ppm. Up to 5 compounds are kept per ion, in PubChem's own order, which lists well-known compounds first. Salts, mixtures, charged and isotope-labelled entries are skipped. These are **candidates, not identifications**: the same mass fits many structures, and the base peak may be a fragment.
+
+   Only compound names, InChIKeys and masses go to PubChem, never file names or wallet data. Requests stay under PubChem's limit of 5 per second and time out after 8 s. If PubChem is slow or down, the run still succeeds without the PubChem fields. `PUBCHEM_LOOKUPS=0` turns it off.
 
 
 ## Sponsor integrations: Uniswap

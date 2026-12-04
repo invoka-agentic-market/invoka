@@ -878,3 +878,50 @@ def analyze_gcms_files(
         results["warnings"] = errors
 
     return {"status": "success", "error": None, "results": results}
+
+
+_CV_NEGATIVE_SCAN = "MS:1000129"
+_CV_POSITIVE_SCAN = "MS:1000130"
+
+
+def read_scan_polarity(file_path: Path, group: str | None = None, max_scans: int = 20) -> dict[str, Any]:
+    """Polarity and m/z precision of the first scans of one scan function.
+
+    Used only to explain exact-mass candidates; peak detection never calls it.
+    "polarity" is "negative", "positive" or None (not stated, or both in the same function).
+    "fine_mz_fraction" is the share of ions (>= 1% of each scan's base peak) whose m/z is not
+    on a 0.01 grid: high-resolution centroids have real third and fourth decimals, unit-mass
+    or rounded data do not.
+    """
+    polarities: set[str] = set()
+    fine = total = scans = 0
+    try:
+        with _open_mzml(file_path) as fh:
+            for _, elem in ET.iterparse(fh, events=("end",)):
+                if _local_name(elem.tag) != "spectrum":
+                    continue
+                if group is None or _extract_scan_header(elem)[2] == group:
+                    for child in elem:
+                        if _local_name(child.tag) == "cvParam":
+                            acc = child.attrib.get("accession")
+                            if acc == _CV_NEGATIVE_SCAN:
+                                polarities.add("negative")
+                            elif acc == _CV_POSITIVE_SCAN:
+                                polarities.add("positive")
+                    mz, intensity = _extract_scan_arrays(elem)
+                    if mz.size and intensity.size == mz.size and float(np.max(intensity)) > 0:
+                        ions = mz[intensity >= 0.01 * float(np.max(intensity))]
+                        hundredths = ions * 100.0
+                        fine += int(np.count_nonzero(np.abs(hundredths - np.rint(hundredths)) >= 0.005))
+                        total += int(ions.size)
+                    scans += 1
+                elem.clear()
+                if scans >= max_scans:
+                    break
+    except Exception as exc:  # metadata only: never fail a run over it
+        logger.warning("Could not read scan polarity: %s", exc)
+    return {
+        "polarity": next(iter(polarities)) if len(polarities) == 1 else None,
+        "fine_mz_fraction": round(fine / total, 3) if total else None,
+        "scans_read": scans,
+    }
