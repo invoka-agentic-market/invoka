@@ -99,7 +99,8 @@ def get_settings() -> Settings:
         ens_parent_name=os.getenv("ENS_PARENT_NAME", "invoka.eth").strip().lower(),
         ens_chain=os.getenv("ENS_CHAIN", "sepolia"),
         reports_dir=Path(os.getenv("REPORTS_DIR", "data/reports")),
-        demo_only=hosted or os.getenv("INVOKA_DEMO_ONLY") == "1",
+        # Demo mode (bundled sample only, no payments) is opt-in, also on Vercel.
+        demo_only=os.getenv("INVOKA_DEMO_ONLY") == "1",
         hosted_demo=hosted,
         demo_storage_prefix="production" if production else "preview",
         mcp_allowed_hosts=_csv(os.getenv("MCP_ALLOWED_HOSTS", "")),

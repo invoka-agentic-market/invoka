@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from vercel.blob import BlobError
@@ -24,8 +24,8 @@ from app.demo import demo_reports, read_demo, run_demo
 from app.mcp_server import mcp
 from app.payments import HEADER_REQUIRED, HEADER_RESPONSE, PaymentRequired, encode_header, settlement_header
 from app.private_analysis import InvalidSample, run_private_sample
-from app.reports import list_reports, load_report, load_result_path, stats
-from app.runner import charge, execute, execute_from_urls, safe_filename, temp_path
+from app.reports import list_reports, load_report, load_result, stats
+from app.runner import charge, execute, execute_from_uploads, execute_from_urls, safe_filename, temp_path
 from app.services import Service, available_services, ens_records, manifest, payment_info, validate_file_count
 
 logging.basicConfig(
@@ -87,7 +87,9 @@ async def restrict_demo_inputs(request: Request, call_next) -> Response:
 
 
 class RunFromUrlsRequest(BaseModel):
-    file_urls: list[str] = Field(min_length=1)
+    # Public file URLs (agents), or pathnames of the user's own uploads (hosted web app).
+    file_urls: list[str] = Field(default_factory=list)
+    uploads: list[str] = Field(default_factory=list)
     noise_threshold_percent: float | None = None
     include_result: bool = False
     goal: str | None = None
@@ -151,15 +153,14 @@ async def service_reports(label: str, limit: int = 50) -> dict[str, Any]:
     settings = get_settings()
     if settings.demo_only:
         return await demo_reports(settings)
-    all_reports = list_reports(settings, label=service.label, limit=None)
+    all_reports = await list_reports(settings, label=service.label, limit=None)
     return {"stats": stats(all_reports), "reports": all_reports[: max(1, min(limit, 200))]}
 
 
 @app.post("/services/{label}/run-demo")
 async def run_bundled_sample(label: str) -> dict[str, Any]:
+    """Free: profile Invoka's bundled synthetic sample (works in every mode)."""
     settings = get_settings()
-    if not settings.demo_only:
-        raise HTTPException(status_code=404, detail="The bundled sample is available in demo mode.")
     _service(label)
     return await run_demo(settings)
 
@@ -224,10 +225,17 @@ async def run_from_urls(
     settings = get_settings()
     resource = f"{settings.public_url}/services/{label}/run-from-urls"
     noise = body.noise_threshold_percent if body.noise_threshold_percent is not None else settings.default_noise_threshold_percent
+    if bool(body.file_urls) == bool(body.uploads):
+        raise HTTPException(status_code=400, detail="Send either file_urls or uploads.")
     try:
-        report, output = await execute_from_urls(
-            service, body.file_urls, noise, settings, payment_signature, resource, body.goal, body.user
-        )
+        if body.uploads:
+            report, output = await execute_from_uploads(
+                service, body.uploads, noise, settings, payment_signature, resource, body.goal, body.user
+            )
+        else:
+            report, output = await execute_from_urls(
+                service, body.file_urls, noise, settings, payment_signature, resource, body.goal, body.user
+            )
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     body_out = {"report": report, "result": output} if body.include_result else {"report": report}
@@ -239,18 +247,21 @@ async def user_reports(address: str, limit: int = 100) -> dict[str, Any]:
     """Every run done for a signed-in user (the web app shows them as "My analyses")."""
     if not (address.startswith("0x") and len(address) == 42):
         raise HTTPException(status_code=400, detail="Not an address.")
-    found = list_reports(get_settings(), user=address, limit=max(1, min(limit, 500)))
+    found = await list_reports(get_settings(), user=address, limit=max(1, min(limit, 500)))
     return {"user": address.lower(), "reports": found}
+
+
+async def _find_report(settings, report_id: str) -> dict[str, Any] | None:
+    """A paid/user run, or the bundled-sample run."""
+    if not settings.demo_only and (found := await load_report(settings, report_id)):
+        return found
+    bundle = await read_demo(settings, report_id)
+    return bundle["report"] if bundle else None
 
 
 @app.get("/reports/{report_id}")
 async def report(report_id: str) -> dict[str, Any]:
-    settings = get_settings()
-    if settings.demo_only:
-        bundle = await read_demo(settings, report_id)
-        found = bundle["report"] if bundle else None
-    else:
-        found = load_report(settings, report_id)
+    found = await _find_report(get_settings(), report_id)
     if found is None:
         raise HTTPException(status_code=404, detail="Report not found.")
     return found
@@ -259,15 +270,12 @@ async def report(report_id: str) -> dict[str, Any]:
 @app.get("/reports/{report_id}/result")
 async def report_result(report_id: str) -> Response:
     settings = get_settings()
-    if settings.demo_only:
-        bundle = await read_demo(settings, report_id)
-        if bundle is None:
-            raise HTTPException(status_code=404, detail="Result not found.")
-        return JSONResponse(bundle["result"])
-    path = load_result_path(settings, report_id)
-    if path is None:
+    if not settings.demo_only and (body := await load_result(settings, report_id)) is not None:
+        return Response(content=body, media_type="application/json")
+    bundle = await read_demo(settings, report_id)
+    if bundle is None:
         raise HTTPException(status_code=404, detail="Result not found.")
-    return FileResponse(path, media_type="application/json")
+    return JSONResponse(bundle["result"])
 
 
 def _mode(mode: str | None) -> str | None:
@@ -296,15 +304,13 @@ async def create_ai_report(report_id: str, request: Request, mode: str = "standa
     """Write the AI report for a run with the chosen model (once per model; later calls return the stored one)."""
     settings = get_settings()
     _mode(mode)
-    if settings.demo_only:
+    if settings.demo_only or settings.hosted_demo:
+        # Public deployments: only the signed-in web app may spend AI credits.
         secret = settings.internal_api_secret
         supplied = request.headers.get("x-invoka-internal-token", "")
         if not secret or not hmac.compare_digest(secret.encode(), supplied.encode()):
-            raise HTTPException(status_code=403, detail="Generate demo AI reports from the signed-in web app.")
-        bundle = await read_demo(settings, report_id)
-        found = bundle["report"] if bundle else None
-    else:
-        found = load_report(settings, report_id)
+            raise HTTPException(status_code=403, detail="Generate AI reports from the signed-in web app.")
+    found = await _find_report(settings, report_id)
     if found is None:
         raise HTTPException(status_code=404, detail="Report not found.")
     try:

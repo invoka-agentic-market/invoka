@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { apiUrl, listServices } from "@/lib/ens";
+import { apiUrl, blobUploads, listServices } from "@/lib/ens";
 import { agentEnabled, deepAgentEnabled } from "@/lib/agent";
 import { privateAnalysesAvailable } from "@/lib/private-analyses";
 
@@ -25,6 +25,8 @@ export async function GET(): Promise<NextResponse> {
       ...directory,
       privateAnalysesAvailable,
       reportModels: models,
+      blobUploads,
+      uploadEnvironment: process.env.VERCEL_ENV === "production" ? "production" : "preview",
       chatAvailable: (agentEnabled || deepAgentEnabled) && agentAccess,
       standardChatAvailable: agentEnabled && agentAccess,
       deepChatAvailable: deepAgentEnabled && agentAccess,

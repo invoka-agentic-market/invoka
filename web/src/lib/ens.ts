@@ -25,7 +25,11 @@ export const SERVICE_KEYS = [
 export const ensChain = process.env.ENS_CHAIN === "mainnet" ? mainnet : sepolia;
 export const parentName = (process.env.ENS_PARENT_NAME || "invoka.eth").toLowerCase();
 export const apiUrl = (process.env.API_URL || "http://localhost:8000").replace(/\/+$/, "");
-export const demoOnly = process.env.VERCEL === "1" || process.env.INVOKA_DEMO_ONLY === "1";
+/** Demo mode (bundled sample only, no payments) is opt-in, also on Vercel. */
+export const demoOnly = process.env.INVOKA_DEMO_ONLY === "1";
+/** Hosted on Vercel: files go to private Blob storage first (Vercel caps request bodies at ~4.5 MB). */
+export const blobUploads =
+  process.env.VERCEL === "1" && Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
 
 function publicOrigin(): string {
   const host = process.env.VERCEL_ENV === "production"
@@ -65,7 +69,7 @@ export interface ServiceEntry {
     title?: string;
     code_sha256?: string;
     input?: { mode?: "demo" | "upload"; min_files: number; max_files: number };
-    endpoints?: { run: string; reports: string };
+    endpoints?: { run: string; reports: string; run_from_urls?: string };
     payment?: { pay_to: string; amount: string } | null;
   } | null;
   /** ENS addr record: the wallet that gets paid. */

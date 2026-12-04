@@ -100,7 +100,7 @@ async def get_reports(service: str, limit: int = 10) -> list[dict[str, Any]]:
     label = _service(service, settings).label
     if settings.demo_only:
         return (await demo_reports(settings))["reports"]
-    return list_reports(settings, label=label, limit=max(1, min(limit, 50)))
+    return await list_reports(settings, label=label, limit=max(1, min(limit, 50)))
 
 
 @mcp.tool()
@@ -110,12 +110,12 @@ async def ai_report(report_id: str, mode: str = "standard") -> dict[str, Any]:
     mode: "standard" (fast model) or "deep" (reasoning model, slower, when configured).
     """
     settings = get_settings()
-    if settings.demo_only:
+    if settings.demo_only or settings.hosted_demo:
         existing = await read_ai_report(settings, report_id, mode)
         if existing is None:
             raise ValueError("No AI report for this run yet. Generate it from the signed-in web app.")
         return existing
-    found = load_report(settings, report_id)
+    found = await load_report(settings, report_id)
     if found is None:
         raise ValueError(f"Report '{report_id}' not found.")
     try:
@@ -132,7 +132,7 @@ async def get_report(report_id: str) -> dict[str, Any]:
         bundle = await read_demo(settings, report_id)
         report = bundle["report"] if bundle else None
     else:
-        report = load_report(settings, report_id)
+        report = await load_report(settings, report_id)
     if report is None:
         raise ValueError(f"Report '{report_id}' not found.")
     return report

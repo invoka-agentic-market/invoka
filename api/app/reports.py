@@ -8,6 +8,7 @@ result, a summary) plus the full result. Agents read `GET /services/<label>/repo
 from __future__ import annotations
 
 import hashlib
+import asyncio
 import json
 import re
 import secrets
@@ -15,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app import blobstore
 from app.config import Settings
 
 _REPORT_ID = re.compile(r"^[0-9a-f]{16}$")
@@ -68,7 +70,7 @@ def build_report(
     }
 
 
-def save_report(
+async def save_report(
     *,
     settings: Settings,
     service_name: str,
@@ -87,6 +89,16 @@ def save_report(
         service_label=service_label, code_sha256=code_sha256, inputs=inputs,
         params=params, output=output, summary=summary, payment=payment, user=user,
     )
+    if settings.hosted_demo:
+        # Hosted (Vercel): no lasting disk, keep the records in private Blob storage.
+        await blobstore.put_bytes(blobstore.key(settings, "results", f"{report_id}.json"),
+                                  json.dumps(output, default=str).encode())
+        await blobstore.put_json(blobstore.key(settings, "reports", f"{report_id}.json"), report)
+        if report["user"]:
+            # Small index so "My analyses" does not need to read every report.
+            await blobstore.put_json(blobstore.key(settings, "users", report["user"], f"{report_id}.json"),
+                                     {"id": report_id})
+        return report
     settings.reports_dir.mkdir(parents=True, exist_ok=True)
     (settings.reports_dir / f"{report_id}.result.json").write_text(
         json.dumps(output, default=str)
@@ -95,18 +107,31 @@ def save_report(
     return report
 
 
-def load_report(settings: Settings, report_id: str) -> dict[str, Any] | None:
+async def load_report(settings: Settings, report_id: str) -> dict[str, Any] | None:
     if not is_report_id(report_id):
         return None
+    if settings.hosted_demo:
+        return await blobstore.get_json(blobstore.key(settings, "reports", f"{report_id}.json"))
     path = settings.reports_dir / f"{report_id}.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 
 def load_result_path(settings: Settings, report_id: str) -> Path | None:
+    """Local result file (local runs only; hosted results are in Blob, see load_result)."""
     if not is_report_id(report_id):
         return None
     path = settings.reports_dir / f"{report_id}.result.json"
     return path if path.exists() else None
+
+
+async def load_result(settings: Settings, report_id: str) -> bytes | None:
+    """The full result JSON of a run, as bytes."""
+    if not is_report_id(report_id):
+        return None
+    if settings.hosted_demo:
+        return await blobstore.get_bytes(blobstore.key(settings, "results", f"{report_id}.json"))
+    path = load_result_path(settings, report_id)
+    return path.read_bytes() if path else None
 
 
 def report_user(report: dict[str, Any]) -> str | None:
@@ -115,14 +140,32 @@ def report_user(report: dict[str, Any]) -> str | None:
     return user.lower() if user else None
 
 
-def list_reports(
+async def _hosted_reports(settings: Settings, user: str | None) -> list[dict[str, Any]]:
+    if user:
+        paths = await blobstore.list_paths(blobstore.key(settings, "users", user.lower(), ""), limit=500)
+        ids = [p.rsplit("/", 1)[-1].removesuffix(".json") for p in paths]
+    else:
+        paths = await blobstore.list_paths(blobstore.key(settings, "reports", ""), limit=500)
+        ids = [p.rsplit("/", 1)[-1].removesuffix(".json") for p in paths]
+    found = await asyncio.gather(*(load_report(settings, i) for i in ids if is_report_id(i)))
+    return [r for r in found if r]
+
+
+async def list_reports(
     settings: Settings, label: str | None = None, limit: int | None = 50, user: str | None = None
 ) -> list[dict[str, Any]]:
+    if settings.hosted_demo:
+        reports = [
+            r for r in await _hosted_reports(settings, user)
+            if (label is None or r.get("label") == label) and (user is None or report_user(r) == user.lower())
+        ]
+        reports.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+        return reports if limit is None else reports[:limit]
     if not settings.reports_dir.exists():
         return []
     reports = []
     for path in settings.reports_dir.glob("*.json"):
-        if path.name.endswith((".result.json", ".ai.json")):
+        if path.name.endswith(".result.json") or ".ai" in path.name:
             continue
         report = json.loads(path.read_text())
         if (label is None or report.get("label") == label) and (

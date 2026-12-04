@@ -13,6 +13,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Paying, reading the files and running the analysis can take a while.
+export const maxDuration = 300;
 
 interface Step {
   title: string;
@@ -62,12 +64,40 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   }
 
-  const form = await request.formData();
-  form.set("user", user!);
+  // Hosted: the browser already put the files in private Blob storage, so the service
+  // reads them from there (JSON body). Locally the files are sent along (multipart).
+  let send: (headers: Record<string, string>, probe: boolean) => Promise<Response>;
+  const json = (request.headers.get("content-type") ?? "").includes("application/json");
+  if (json) {
+    const input = (await request.json().catch(() => null)) as {
+      uploads?: unknown;
+      goal?: unknown;
+      noise_threshold_percent?: unknown;
+    } | null;
+    const uploads = Array.isArray(input?.uploads) ? input.uploads.filter((u): u is string => typeof u === "string") : [];
+    if (!uploads.length || uploads.length > 10 || uploads.some((u) => !u.startsWith("invoka-uploads/") || !u.includes(`/${user}/`))) {
+      return NextResponse.json({ error: "Upload your .mzML files first.", steps }, { status: 400 });
+    }
+    const url = serviceEndpoint(service.manifest?.endpoints?.run_from_urls, `/services/${service.label}/run-from-urls`);
+    if (!url) return NextResponse.json({ error: `${service.name} cannot read uploaded files.`, steps }, { status: 404 });
+    const noise = Number(input?.noise_threshold_percent);
+    const body = JSON.stringify({
+      uploads,
+      user,
+      goal: typeof input?.goal === "string" ? input.goal.slice(0, 2000) : null,
+      noise_threshold_percent: Number.isFinite(noise) ? noise : null,
+      include_result: true,
+    });
+    send = (headers) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+  } else {
+    const form = await request.formData();
+    form.set("user", user!);
+    send = (headers, probe) => fetch(runUrl, { method: "POST", body: probe ? new FormData() : form, headers });
+  }
 
   try {
-    // 2. Ask the price (no files sent yet).
-    const probe = await fetch(runUrl, { method: "POST", body: new FormData() });
+    // 2. Ask the price (the service answers 402 before reading any file).
+    const probe = await send({}, true);
     let paymentHeader: string | null = null;
     if (probe.status === 402) {
       const required = decode<PaymentRequired>(probe.headers.get("PAYMENT-REQUIRED"));
@@ -85,12 +115,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       throw new Error(`The service is unavailable (HTTP ${probe.status}).`);
     }
 
-    // 4. Run with the payment.
-    const upstream = await fetch(runUrl, {
-      method: "POST",
-      body: form,
-      headers: paymentHeader ? { "PAYMENT-SIGNATURE": paymentHeader } : {},
-    });
+    // 4. Run with the payment. (A free service already ran on the JSON probe.)
+    const upstream =
+      json && !paymentHeader ? probe : await send(paymentHeader ? { "PAYMENT-SIGNATURE": paymentHeader } : {}, false);
     const text = await upstream.text();
     let payload: Record<string, unknown>;
     try {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 import uuid
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
+from vercel import blob
 
 from app.config import Settings
 from app.payments import PendingPayment, release, settle, verify
@@ -59,7 +61,7 @@ async def _analyze(
     output = await run_service(service, paths, names, noise_threshold_percent, settings)
     # Settle only after the analysis worked: a failed run costs the caller nothing.
     payment = await settle(settings, pending, ens_name=ens_name(service, settings)) if pending else None
-    report = save_report(
+    report = await save_report(
         settings=settings,
         service_name=ens_name(service, settings),
         service_label=service.label,
@@ -92,7 +94,7 @@ async def execute(
         return await _analyze(service, paths, names, noise_threshold_percent, settings, pending, goal, user)
     except Exception:
         if pending:
-            release(settings, pending.nonce)
+            await release(settings, pending.nonce)
         raise
 
 
@@ -126,7 +128,76 @@ async def execute_from_urls(
         return await _analyze(service, paths, names, noise_threshold_percent, settings, pending, goal, user)
     except Exception:
         if pending:
-            release(settings, pending.nonce)
+            await release(settings, pending.nonce)
+        raise
+    finally:
+        for path in paths:
+            path.unlink(missing_ok=True)
+
+
+def upload_owner(settings: Settings, pathname: str) -> str | None:
+    """The wallet that owns a browser upload, or None if the pathname is not a valid upload.
+
+    Uploads live at invoka-uploads/<environment>/<wallet>/<random id>/<file name>.
+    """
+    m = re.fullmatch(
+        rf"invoka-uploads/{re.escape(settings.demo_storage_prefix)}/(0x[0-9a-f]{{40}})/[0-9a-f]{{32}}/([^/]{{1,180}})",
+        pathname,
+    )
+    return m.group(1) if m and m.group(2).lower().endswith((".mzml", ".mzml.gz")) else None
+
+
+async def _download_upload(pathname: str, path: Path, max_bytes: int) -> None:
+    size = 0
+    try:
+        async with blob.stream_blob(pathname, access="private") as download:
+            with path.open("wb") as out:
+                async for chunk in download:
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise ValueError(f"{Path(pathname).name} is larger than the {max_bytes // 1048576} MB limit.")
+                    out.write(chunk)
+    except blob.BlobNotFoundError as exc:
+        raise ValueError(f"Upload {Path(pathname).name} was not found. Upload it again.") from exc
+
+
+async def execute_from_uploads(
+    service: Service,
+    uploads: list[str],
+    noise_threshold_percent: float,
+    settings: Settings,
+    payment_header: str | None = None,
+    resource_url: str = "",
+    goal: str | None = None,
+    user: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Hosted app: run on files the signed-in user uploaded to private Blob storage.
+
+    Checks the files belong to the user, charges first (so unpaid calls read nothing),
+    then reads, runs and cleans up.
+    """
+    if settings.demo_only:
+        raise ValueError("The public demo runs the bundled sample only.")
+    if not settings.hosted_demo:
+        raise ValueError("Uploads to Blob storage are only used by the hosted app.")
+    owner = (user or "").lower()
+    if not owner or any(upload_owner(settings, u) != owner for u in uploads):
+        raise ValueError("Each upload must be an .mzML file uploaded by the signed-in user.")
+    validate_file_count(service, len(uploads))
+    pending = await charge(service, settings, payment_header, resource_url)
+    paths: list[Path] = []
+    names: list[str] = []
+    try:
+        for upload in uploads:
+            name = safe_filename(upload.rsplit("/", 1)[-1], "sample.mzML")
+            path = temp_path(name)
+            paths.append(path)
+            names.append(name)
+            await _download_upload(upload, path, settings.max_download_mb * 1024 * 1024)
+        return await _analyze(service, paths, names, noise_threshold_percent, settings, pending, goal, user)
+    except Exception:
+        if pending:
+            await release(settings, pending.nonce)
         raise
     finally:
         for path in paths:

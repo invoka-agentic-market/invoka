@@ -26,6 +26,7 @@ from typing import Any
 
 import httpx
 
+from app import blobstore
 from app.config import Settings
 
 X402_VERSION = 2
@@ -146,8 +147,16 @@ def _claim_path(settings: Settings, nonce: str):
     return settings.payments_dir / f"{nonce}.json"
 
 
-def claim(settings: Settings, nonce: str, record: dict[str, Any]) -> None:
+def _claim_key(settings: Settings, nonce: str) -> str:
+    return blobstore.key(settings, "payments", f"{nonce}.json")
+
+
+async def claim(settings: Settings, nonce: str, record: dict[str, Any]) -> None:
     """Mark a payment nonce as in use. Fails if it already paid (or is paying) for a run."""
+    if settings.hosted_demo:
+        if not await blobstore.put_json(_claim_key(settings, nonce), record, overwrite=False):
+            raise PaymentInvalid("This payment was already used for another run.")
+        return
     settings.payments_dir.mkdir(parents=True, exist_ok=True)
     try:
         with open(_claim_path(settings, nonce), "x") as fh:
@@ -156,8 +165,11 @@ def claim(settings: Settings, nonce: str, record: dict[str, Any]) -> None:
         raise PaymentInvalid("This payment was already used for another run.") from exc
 
 
-def release(settings: Settings, nonce: str) -> None:
+async def release(settings: Settings, nonce: str) -> None:
     """Free a claimed nonce when the run failed (nothing was settled)."""
+    if settings.hosted_demo:
+        await blobstore.delete(_claim_key(settings, nonce))
+        return
     _claim_path(settings, nonce).unlink(missing_ok=True)
 
 
@@ -183,7 +195,7 @@ async def verify(
         raise PaymentRequired(str(exc), required(str(exc))) from exc
 
     try:
-        claim(settings, nonce, {"payer": payer, "claimed_at": _now(), "service": ens_name})
+        await claim(settings, nonce, {"payer": payer, "claimed_at": _now(), "service": ens_name})
     except PaymentInvalid as exc:
         raise PaymentRequired(str(exc), required(str(exc))) from exc
     try:
@@ -192,7 +204,7 @@ async def verify(
             reason = result.get("invalidReason") or "invalid payment"
             raise PaymentRequired(f"Payment rejected by the facilitator: {reason}.", required(reason))
     except Exception:
-        release(settings, nonce)
+        await release(settings, nonce)
         raise
     return PendingPayment(payload, requirements, str(result.get("payer") or payer).lower(), nonce)
 
@@ -202,10 +214,10 @@ async def settle(settings: Settings, pending: PendingPayment, *, ens_name: str) 
     try:
         result = await _facilitator(settings, "settle", pending.payload, pending.requirements)
     except Exception:
-        release(settings, pending.nonce)
+        await release(settings, pending.nonce)
         raise
     if not result.get("success"):
-        release(settings, pending.nonce)
+        await release(settings, pending.nonce)
         reason = result.get("errorReason") or "settlement failed"
         raise PaymentRequired(f"Payment could not be settled: {reason}.")
     units = int(pending.requirements["amount"])
@@ -223,7 +235,10 @@ async def settle(settings: Settings, pending: PendingPayment, *, ens_name: str) 
         "nonce": pending.nonce,
         "settled_at": _now(),
     }
-    _claim_path(settings, pending.nonce).write_text(json.dumps(record, indent=2))
+    if settings.hosted_demo:
+        await blobstore.put_json(_claim_key(settings, pending.nonce), record)
+    else:
+        _claim_path(settings, pending.nonce).write_text(json.dumps(record, indent=2))
     return record
 
 

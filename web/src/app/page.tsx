@@ -48,6 +48,9 @@ interface ServicesResponse {
   deepChatAvailable?: boolean;
   aiReportsAvailable?: boolean;
   reportModels?: { mode: ReportMode; model: string }[];
+  /** Hosted: upload files to private Blob storage first (Vercel caps request bodies). */
+  blobUploads?: boolean;
+  uploadEnvironment?: string;
   services: ServiceEntry[];
   error?: string;
 }
@@ -118,6 +121,7 @@ export default function HomePage() {
 
   // Run state
   const [phase, setPhase] = useState<Phase>("idle");
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [runSteps, setRunSteps] = useState<RunStep[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
@@ -264,16 +268,43 @@ export default function HomePage() {
     const started = performance.now();
     try {
       setPhase("running");
-      let form: FormData | undefined;
-      if (!demoOnly) {
-        form = new FormData();
+      const noise = Number.parseFloat(noiseThreshold);
+      let body: BodyInit | undefined;
+      let headers: HeadersInit | undefined;
+      if (!demoOnly && directory?.blobUploads && session) {
+        // Hosted: put each file in the user's private upload folder, then run on those.
+        const { uploadPresigned } = await import("@vercel/blob/client");
+        const uploads: string[] = [];
+        for (const [i, file] of files.entries()) {
+          const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+          const name = file.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(-180);
+          const pathname = `invoka-uploads/${directory.uploadEnvironment ?? "preview"}/${session.address}/${id}/${name}`;
+          await uploadPresigned(pathname, file, {
+            access: "private",
+            handleUploadUrl: "/api/uploads",
+            contentType: "application/octet-stream",
+            multipart: file.size > 8 * 1024 * 1024,
+            onUploadProgress: ({ percentage }) =>
+              setUploadProgress(`Uploading ${files.length > 1 ? `file ${i + 1} of ${files.length}` : "your file"}… ${Math.round(percentage)}%`),
+          });
+          uploads.push(pathname);
+        }
+        setUploadProgress(null);
+        body = JSON.stringify({
+          uploads,
+          goal: goal.trim() || null,
+          noise_threshold_percent: Number.isFinite(noise) ? noise : 2.5,
+        });
+        headers = { "content-type": "application/json" };
+      } else if (!demoOnly) {
+        const form = new FormData();
         if (goal.trim()) form.append("goal", goal.trim());
         for (const file of files) form.append("files", file);
-        const noise = Number.parseFloat(noiseThreshold);
         form.append("noise_threshold_percent", Number.isFinite(noise) ? String(noise) : "2.5");
+        body = form;
       }
 
-      const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, { method: "POST", body: form });
+      const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, { method: "POST", body, headers });
       const data = await res.json();
       setRunSteps((data.steps as RunStep[]) ?? []);
       if (!res.ok) throw new Error(data.detail || data.error || `Request failed (${res.status})`);
@@ -290,6 +321,7 @@ export default function HomePage() {
       }
       setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
     } catch (err) {
+      setUploadProgress(null);
       setError(friendlyError(err));
       setPhase("error");
     }
@@ -323,9 +355,9 @@ export default function HomePage() {
     aiPhase === "writing" ? "active" : aiPhase === "done" ? "done" : aiPhase === "error" ? "error" : "todo";
 
   const buttonLabel = busy
-    ? isPaid && !demoOnly
+    ? uploadProgress ?? (isPaid && !demoOnly
       ? "Agent is paying and running…"
-      : "Running analysis…"
+      : "Running analysis…")
     : demoOnly
       ? "Run demo sample"
       : !signedIn
