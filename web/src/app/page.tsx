@@ -7,6 +7,7 @@ import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
 import { PrivateAnalysis } from "@/components/PrivateAnalysis";
+import { SponsorTrail } from "@/components/SponsorTrail";
 import { WalletBar, type Session } from "@/components/WalletBar";
 import {
   Card,
@@ -82,6 +83,12 @@ interface AgentInfo {
   funding?: "auto" | "swap" | "off";
   /** The recorded Uniswap funding swap (UNISWAP_SWAP_TX), verified on chain. */
   fundingSwap?: { hash: string; ethInWei: string; tokenOutUnits: string; block: string } | null;
+  /** Base Sepolia ETH for gas and swaps. */
+  ethBalanceWei?: string | null;
+  /** AGENT_ENS_UPDATES=1: the agent writes each settled purchase to its own ENS name. */
+  ensUpdates?: boolean;
+  /** AGENT_TOPUP=bloxchain: when low on ETH, the agent asks the lab's governed account. */
+  topUp?: { enabled: boolean; belowWei: string; account: string | null };
 }
 
 interface RunStep {
@@ -347,10 +354,6 @@ export default function HomePage() {
   const payStep = runSteps.find((st) => st.title.startsWith("Payment settled"));
   // Set when the agent first bought the payment token on Uniswap (lib/swap.ts).
   const fundStep = runSteps.find((st) => st.title.startsWith("Funded by a Uniswap swap"));
-  // Set when the agent decided not to swap (for example it already held the USDC).
-  const noSwapStep = runSteps.find((st) => st.title === "No Uniswap swap");
-  // Set when the agent wrote the purchase to its own ENS name (delegated record, AGENT_ENS_UPDATES=1).
-  const ensStep = runSteps.find((st) => st.title.includes("recorded the purchase on its ENS name"));
   const paymentState: StepState = !isPaid
     ? "skipped"
     : payStep
@@ -421,6 +424,9 @@ export default function HomePage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
+            <a href="/sponsors" className="text-xs text-gray-300 hover:text-white">
+              Sponsors
+            </a>
             {directory && !directory.error && (!demoOnly || hostedAiAvailable || privateAnalysesAvailable) && (
               <WalletBar onSession={setSession} />
             )}
@@ -759,6 +765,18 @@ export default function HomePage() {
                       </dd>
                     </>
                   )}
+                  {agentInfo.ethBalanceWei != null && (
+                    <>
+                      <dt className="text-gray-500">ETH for gas</dt>
+                      <dd className="text-right text-gray-200">{Number(formatEther(BigInt(agentInfo.ethBalanceWei))).toFixed(5)} ETH</dd>
+                    </>
+                  )}
+                  <dt className="text-gray-500">ENS purchase log</dt>
+                  <dd className="text-right text-gray-200">{agentInfo.ensUpdates ? "on" : "off"}</dd>
+                  <dt className="text-gray-500">Bloxchain top-ups</dt>
+                  <dd className="text-right text-gray-200">
+                    {agentInfo.topUp?.enabled ? `below ${Number(formatEther(BigInt(agentInfo.topUp.belowWei)))} ETH` : "off"}
+                  </dd>
                   {agentInfo.fundingSwap && (
                     <>
                       <dt className="text-gray-500">Swap on Uniswap</dt>
@@ -848,27 +866,10 @@ export default function HomePage() {
                         detail:
                           phase === "running" && isPaid
                             ? `${agentInfo?.name ?? "The agent"} reads ENS, tops up on Uniswap if needed, signs the payment, the service verifies it…`
-                            : payStep?.link || fundStep?.link ? (
-                                <span className="flex flex-col gap-0.5">
-                                  {fundStep?.link && (
-                                    <a className="text-pink-300 hover:text-pink-200" href={fundStep.link} target="_blank" rel="noreferrer">
-                                      Funded by a Uniswap swap: {fundStep.detail} ↗
-                                    </a>
-                                  )}
-                                  {!fundStep && noSwapStep && (
-                                    <span className="text-gray-400">No Uniswap swap: {noSwapStep.detail}</span>
-                                  )}
-                                  {payStep?.link && (
-                                    <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">
-                                      {payStep.detail} ↗
-                                    </a>
-                                  )}
-                                  {ensStep?.link && (
-                                    <a className="text-emerald-300 hover:text-emerald-200" href={ensStep.link} target="_blank" rel="noreferrer">
-                                      Recorded on its ENS name by the agent itself ↗
-                                    </a>
-                                  )}
-                                </span>
+                            : payStep?.link ? (
+                                <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">
+                                  {payStep.detail} ↗
+                                </a>
                               ) : undefined,
                       },
                       {
@@ -908,6 +909,19 @@ export default function HomePage() {
                 </button>
               )}
             </Card>
+
+            {!demoOnly && agentInfo?.enabled && (
+              <Card className="p-4">
+                <SponsorTrail
+                  phase={phase}
+                  isPaid={Boolean(isPaid)}
+                  price={service?.price ?? undefined}
+                  serviceName={service?.name}
+                  steps={runSteps}
+                  agent={agentInfo}
+                />
+              </Card>
+            )}
 
             {signedIn && (
               <Card className="p-4 space-y-2">

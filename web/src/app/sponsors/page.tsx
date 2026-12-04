@@ -20,6 +20,33 @@ const particleStatus = {
 export default async function SponsorStatus() {
   const { service, quote, uniswap, particle, decision } = await getSponsorPlan();
   const swap = uniswap.swap;
+  const lifecycle = Boolean(particle?.approval && particle.request?.status === "COMPLETED");
+  const glance: { id: string; name: string; ok: boolean; text: string }[] = [
+    {
+      id: "ens",
+      name: "ENS",
+      ok: service?.source === "ens" && Boolean(service.codeMatches),
+      text: service?.source === "ens" && service.codeMatches
+        ? "The service is found by its ENS name, and its records match this deployment."
+        : "The live ENS records do not match this deployment yet.",
+    },
+    {
+      id: "uniswap",
+      name: "Uniswap",
+      ok: Boolean(swap),
+      text: swap
+        ? `The buyer agent's swap is verified on chain (${formatUnits(BigInt(swap.tokenOutUnits), 6)} USDC for ${Number(formatEther(BigInt(swap.ethInWei))).toFixed(6)} ETH).`
+        : quote ? "Live quote works. No swap recorded yet (UNISWAP_SWAP_TX)." : "Live quote unavailable right now.",
+    },
+    {
+      id: "bloxchain",
+      name: "Bloxchain",
+      ok: lifecycle || particle?.status === "receipts-verified",
+      text: !particle ? "Base Sepolia reads unavailable right now."
+        : lifecycle ? "Full lifecycle verified: the agent asks, others are refused, the owner approves."
+          : particleStatus[particle.status],
+    },
+  ];
   return (
     <main className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-8 sm:py-12">
       <header className="space-y-3">
@@ -29,12 +56,31 @@ export default async function SponsorStatus() {
           Testnet evidence for ENS discovery, Uniswap funding swaps and ParticleCS governance.
         </p>
       </header>
+      <section className="space-y-3" aria-label="At a glance">
+        <p className="text-sm text-gray-300">
+          In one paid run: <span className="text-sky-300">ENS</span> finds and checks the service →{" "}
+          <span className="text-pink-300">Uniswap</span> gets the USDC if the agent is short →{" "}
+          <span className="text-blue-300">x402</span> pays →{" "}
+          <span className="text-violet-300">Bloxchain</span> governs the ETH the agent may ask for.
+        </p>
+        <div className="grid gap-3 md:grid-cols-3">
+          {glance.map((g) => (
+            <a key={g.id} href={`#${g.id}`} className="flex gap-3 rounded-xl border border-gray-800 bg-gray-900 p-4 hover:border-gray-600">
+              <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${g.ok ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
+              <span>
+                <span className="block text-sm font-semibold">{g.name} <span className={`text-xs font-normal ${g.ok ? "text-emerald-300" : "text-amber-300"}`}>{g.ok ? "verified" : "pending"}</span></span>
+                <span className="block text-xs leading-relaxed text-gray-400">{g.text}</span>
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
       <section className="rounded-xl border border-blue-900 bg-blue-950/40 p-5" aria-label="Purchasing integration status">
         <div className="text-xs font-semibold uppercase tracking-wide text-blue-300">Purchasing integration status</div>
         <p className="mt-1 text-lg font-semibold">{decisions[decision]}</p>
       </section>
       <div className="grid gap-4 md:grid-cols-3">
-        <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <section id="ens" className="scroll-mt-6 space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
           <h2 className="font-semibold">ENS · Service discovery</h2>
           <p className="break-all font-mono text-sm text-blue-200">{service?.name ?? "Service unavailable"}</p>
           <p className="text-sm text-gray-300">
@@ -43,7 +89,7 @@ export default async function SponsorStatus() {
               : "Waiting for the live ENS records to match this deployment."}
           </p>
         </section>
-        <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <section id="uniswap" className="scroll-mt-6 space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
           <h2 className="font-semibold">Uniswap · Funding swap</h2>
           <p className="text-sm text-gray-300">
             {uniswap.funding === "off"
@@ -91,11 +137,11 @@ export default async function SponsorStatus() {
             <p className="text-sm text-gray-400">Uniswap Trading API quote unavailable right now.</p>
           ) : null}
         </section>
-        <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <section id="bloxchain" className="scroll-mt-6 space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
           <h2 className="font-semibold">ParticleCS · Governance evidence</h2>
           <p className="text-sm text-gray-300">
             {!particle ? "Base Sepolia verification is temporarily unavailable."
-              : particle.approval && particle.request?.status === "COMPLETED" ? "Full lifecycle verified: request, refusals, owner approval, payout"
+              : lifecycle ? "Full lifecycle verified: request, refusals, owner approval, payout"
                 : particleStatus[particle.status]}
           </p>
           {particle?.factoryLive && (

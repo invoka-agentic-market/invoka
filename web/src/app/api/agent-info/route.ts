@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { normalize } from "viem/ens";
 import { ensClient } from "@/lib/ens";
-import { fundingMode, verifySwap } from "@/lib/sponsor-chain";
+import { topUpConfig } from "@/lib/particle";
+import { fundingMode, labClient, verifySwap } from "@/lib/sponsor-chain";
 import { agent, agentBalance } from "@/lib/x402";
 
 export const runtime = "nodejs";
@@ -23,7 +24,7 @@ async function fundingSwap() {
   return recordedSwap.value;
 }
 
-/** The buyer agent: its ENS name, address, USDC balance, spending cap and Uniswap funding. */
+/** The buyer agent: its ENS name, address, balances, spending cap and what each sponsor integration will do. */
 export async function GET(): Promise<NextResponse> {
   if (!agent.enabled) return NextResponse.json({ enabled: false, name: agent.name });
   let ensAddress: string | null = null;
@@ -32,7 +33,12 @@ export async function GET(): Promise<NextResponse> {
   } catch {
     ensAddress = null;
   }
-  const [balance, swap] = await Promise.all([agentBalance(PAYMENT_TOKEN), fundingSwap()]);
+  const [balance, swap, ethWei] = await Promise.all([
+    agentBalance(PAYMENT_TOKEN),
+    fundingSwap(),
+    agent.address ? labClient.getBalance({ address: agent.address as `0x${string}` }).catch(() => null) : null,
+  ]);
+  const topUp = topUpConfig();
   return NextResponse.json({
     enabled: true,
     name: agent.name,
@@ -48,5 +54,11 @@ export async function GET(): Promise<NextResponse> {
     fundingSwap: swap && agent.address && swap.from.toLowerCase() === agent.address.toLowerCase()
       ? { hash: swap.hash, ethInWei: swap.ethInWei, tokenOutUnits: swap.tokenOutUnits, block: swap.block }
       : null,
+    // Base Sepolia ETH: pays gas and Uniswap swaps.
+    ethBalanceWei: ethWei === null ? null : ethWei.toString(),
+    // AGENT_ENS_UPDATES=1: the agent writes each settled purchase to its own ENS name.
+    ensUpdates: process.env.AGENT_ENS_UPDATES === "1",
+    // AGENT_TOPUP=bloxchain: when low on ETH, the agent asks the lab's governed account (owner approves).
+    topUp: { enabled: topUp.enabled, belowWei: topUp.belowWei.toString(), account: topUp.account },
   });
 }
