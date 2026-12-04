@@ -33,6 +33,102 @@
       "block": 67326014,
       "gasUsed": "16152497",
       "explorer": "https://sepolia.basescan.org/tx/0xb658e84f669d97597aa8e491e5501ba69821b0c0311ebff9e237ed4744f22456"
+    },
+    {
+      "step": "fund-agent",
+      "what": "Owner sends 0.002 ETH to the agent: gas for its request (later a Uniswap test swap)",
+      "chainId": 84532,
+      "hash": "0xd0bfe75407bc97d02a7e8f74488a4092f6c3530c4593b8d8d51bb48e88f7f589",
+      "from": "0x3bcb88c92F45035b401F592534f766E7aEdD3535",
+      "to": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "status": "success",
+      "block": 67326098,
+      "gasUsed": "21000",
+      "explorer": "https://sepolia.basescan.org/tx/0xd0bfe75407bc97d02a7e8f74488a4092f6c3530c4593b8d8d51bb48e88f7f589"
+    },
+    {
+      "step": "fund-outsider",
+      "what": "Owner sends 0.0003 ETH to the outsider: gas for the rejected request",
+      "chainId": 84532,
+      "hash": "0xbafc432a9ce8a4ef3f861ff0a25dbeff3002aee238e8f673ccddc5199d9da55d",
+      "from": "0x3bcb88c92F45035b401F592534f766E7aEdD3535",
+      "to": "0x5B992D828d96ead4f7af54cB0E1a62681e733a11",
+      "status": "success",
+      "block": 67326103,
+      "gasUsed": "21000",
+      "explorer": "https://sepolia.basescan.org/tx/0xbafc432a9ce8a4ef3f861ff0a25dbeff3002aee238e8f673ccddc5199d9da55d"
+    },
+    {
+      "step": "fund-broadcaster",
+      "what": "Owner sends 0.0003 ETH to the broadcaster: gas to relay owner-signed batches and approvals",
+      "chainId": 84532,
+      "hash": "0xb39b20384416b429138fd9140bb0a676a89e3c3067da46a451a54ce1baf165c5",
+      "from": "0x3bcb88c92F45035b401F592534f766E7aEdD3535",
+      "to": "0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F",
+      "status": "success",
+      "block": 67326107,
+      "gasUsed": "21000",
+      "explorer": "https://sepolia.basescan.org/tx/0xb39b20384416b429138fd9140bb0a676a89e3c3067da46a451a54ce1baf165c5"
+    },
+    {
+      "step": "fund-account",
+      "what": "Owner sends 0.0015 ETH to the account: the lab's payout budget",
+      "chainId": 84532,
+      "hash": "0xe1c7c524bbceca79a221ede6cd9ddc7c535414bb3a5592d14578fc8db58a1f57",
+      "from": "0x3bcb88c92F45035b401F592534f766E7aEdD3535",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "success",
+      "block": 67326110,
+      "gasUsed": "25136",
+      "explorer": "https://sepolia.basescan.org/tx/0xe1c7c524bbceca79a221ede6cd9ddc7c535414bb3a5592d14578fc8db58a1f57"
+    },
+    {
+      "step": "roles",
+      "what": "Owner-signed role batch relayed by the broadcaster: create INVOKA_BUYER_AGENT (1 wallet) for the agent with request-only grants on executeWithTimeLock and native transfer; owner approve/cancel and broadcaster relay grants on native transfer",
+      "chainId": 84532,
+      "hash": "0xfe0de320181bf1a9fb8cc1d2976ebe902bd3aa79b602000609cd05a34ee39607",
+      "from": "0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "success",
+      "block": 67326234,
+      "gasUsed": "2605203",
+      "explorer": "https://sepolia.basescan.org/tx/0xfe0de320181bf1a9fb8cc1d2976ebe902bd3aa79b602000609cd05a34ee39607"
+    },
+    {
+      "step": "request",
+      "what": "ALLOWED: the agent (concierge.labagents.eth) requests a 0.0003 ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner",
+      "chainId": 84532,
+      "hash": "0x931316281ef7b44cf4b3778a507d2435f9850eae39895089fa6e6d7c4182fac3",
+      "from": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "success",
+      "block": 67326274,
+      "gasUsed": "368403",
+      "explorer": "https://sepolia.basescan.org/tx/0x931316281ef7b44cf4b3778a507d2435f9850eae39895089fa6e6d7c4182fac3"
+    },
+    {
+      "step": "reject",
+      "what": "REJECTED: a wallet with no role sends the identical executeWithTimeLock call; the account reverts NoPermission(caller)",
+      "chainId": 84532,
+      "hash": "0x41af480ec19b8862170203f7506cd93cfdcf89b2604de2ae209204e5d5f1c607",
+      "from": "0x5B992D828d96ead4f7af54cB0E1a62681e733a11",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "reverted",
+      "block": 67326314,
+      "gasUsed": "40470",
+      "explorer": "https://sepolia.basescan.org/tx/0x41af480ec19b8862170203f7506cd93cfdcf89b2604de2ae209204e5d5f1c607"
+    },
+    {
+      "step": "self-approve",
+      "what": "REJECTED: the agent tries to approve its own request #2 (approveTimeLockExecution); the account reverts NoPermission(caller)",
+      "chainId": 84532,
+      "hash": "0x52a628f29bdae15d800a5636fbd72975d91077894f271f86bdc68ad942729ae4",
+      "from": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "reverted",
+      "block": 67326346,
+      "gasUsed": "78437",
+      "explorer": "https://sepolia.basescan.org/tx/0x52a628f29bdae15d800a5636fbd72975d91077894f271f86bdc68ad942729ae4"
     }
   ],
   "account": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
@@ -43,5 +139,20 @@
     "broadcaster": "0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F",
     "recovery": "0xAB8E5D4142CAfdF068411bB69201A1885f6427F3",
     "outsider": "0x5B992D828d96ead4f7af54cB0E1a62681e733a11"
+  },
+  "agentRole": {
+    "name": "INVOKA_BUYER_AGENT",
+    "hash": "0xcc29ccb361ae467fbb2453edb58eba7052111f66416742180f9276551d333dd8",
+    "wallets": [
+      "0xa888841a5eF670Fe103BD050a6386800daAA8A94"
+    ]
+  },
+  "request": {
+    "txId": "2",
+    "hash": "0x931316281ef7b44cf4b3778a507d2435f9850eae39895089fa6e6d7c4182fac3",
+    "valueWei": "300000000000000",
+    "payee": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+    "releaseTime": 1796473523,
+    "releaseTimeIso": "2026-12-05T12:25:23.000Z"
   }
 }

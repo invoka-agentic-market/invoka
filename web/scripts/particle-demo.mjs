@@ -322,6 +322,9 @@ async function roles() {
   const signed = await signMeta(a.owner, unsigned);
   const call = { account: a.broadcaster, address: account, abi: accountAbi, functionName: "roleConfigBatchRequestAndApprove", args: [signed] };
   await base.simulateContract(call);
+  // The relay succeeds even if the batch fails inside the account, so also dry-run the batch itself as the account.
+  const inner = await revertOf(base.simulateContract({ account: account, address: account, abi: accountAbi, functionName: "executeRoleConfigBatch", args: [actions] }));
+  if (inner) throw new Error(`The role batch would fail inside the account: ${inner.name}. Stopping.`);
   console.log({ role: AGENT_ROLE_NAME, roleHash: AGENT_ROLE, actions: actions.length, signer: a.owner.address, relayer: a.broadcaster.address });
   if (!SEND) return console.log("Simulation passed. Re-run with --send to apply the role batch.");
   const receipt = await send({
