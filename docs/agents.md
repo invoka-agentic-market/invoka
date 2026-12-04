@@ -1,5 +1,7 @@
 # How AI agents use Invoka
 
+For the hosted demo, follow the [Vercel runbook](deployment.md). It exposes `run_demo` on the service's HTTP MCP endpoint and returns one synthetic peak-profile report. The examples below describe the local input and payment flow.
+
 An agent gets a task such as *"identify the compounds in this GC-MS run: https://…/leaf-extract.mzML"*.
 It does not know any API. It knows ENS, and it has one MCP server that reads ENS.
 

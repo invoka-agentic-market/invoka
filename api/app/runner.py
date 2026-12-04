@@ -107,6 +107,8 @@ async def execute_from_urls(
     user: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Charge first (so unpaid calls download nothing), then download, run, clean up."""
+    if settings.demo_only:
+        raise ValueError("The public demo runs the bundled sample only.")
     validate_file_count(service, len(file_urls))
     pending = await charge(service, settings, payment_header, resource_url)
     paths: list[Path] = []

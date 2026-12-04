@@ -139,9 +139,10 @@ export async function trackRecord(info: ServiceInfo): Promise<TrackRecord | null
 }
 
 /**
- * Resolve the run URL from ENS and call the service with public file URLs.
- * Paid services answer 402 (x402). With AGENT_PRIVATE_KEY set, this agent checks
- * the request against the service's ENS records, signs the payment and retries.
+ * Resolve the run URL from ENS, then use the declared input mode. Demo services
+ * run their bundled sample; others take public file URLs. Paid services answer
+ * 402 (x402). With AGENT_PRIVATE_KEY set, this agent checks the request against
+ * the service's ENS records, signs the payment and retries.
  */
 export async function callService(
   name: string,
@@ -152,13 +153,20 @@ export async function callService(
   const info = await describeService(name);
   const runUrl = info.service?.run;
   if (!runUrl) throw new Error(`${name} has no ${SERVICE_KEY} record with a run URL.`);
-  const body = JSON.stringify({
+  const demo = info.service?.input === "demo";
+  if (demo && (fileUrls.length > 0 || noiseThresholdPercent !== undefined)) {
+    throw new Error(`${name} runs its bundled demo sample without arguments.`);
+  }
+  if (!demo && fileUrls.length === 0) {
+    throw new Error(`${name} needs at least one public mzML file URL.`);
+  }
+  const body = demo ? undefined : JSON.stringify({
     file_urls: fileUrls,
     noise_threshold_percent: noiseThresholdPercent ?? null,
     goal: goal ?? null,
   });
   const post = (headers: Record<string, string> = {}) =>
-    fetch(runUrl, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+    fetch(runUrl, { method: "POST", headers: body ? { "content-type": "application/json", ...headers } : headers, body });
 
   let res = await post();
   let paidBy: string | null = null;

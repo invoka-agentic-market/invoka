@@ -58,7 +58,7 @@ server.registerTool(
       "(AGENT_PRIVATE_KEY). Without a key, returns payment_required. Returns a report with a summary, payment, input/result hashes and a link to the full result.",
     inputSchema: {
       name: z.string().describe("ENS name of the service"),
-      file_urls: z.array(z.string().url()).min(1).describe("Public http(s) URLs of .mzML / .mzML.gz files"),
+      file_urls: z.array(z.string().url()).default([]).describe("Public mzML URLs. Omit for a bundled demo sample."),
       noise_threshold_percent: z.number().min(0).max(100).optional(),
       goal: z.string().optional().describe("What the user wants to learn (used by the AI report)"),
     },

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { Card, Pill, Spinner, friendlyError } from "@/components/ui";
+import type { AgentMode } from "@/lib/agent";
 
 export interface AgentAction {
   type: "choose_service";
@@ -22,6 +23,7 @@ interface Message {
   content: string;
   steps?: Step[];
   action?: AgentAction | null;
+  mode?: AgentMode;
   error?: boolean;
 }
 
@@ -40,20 +42,30 @@ const STEP_ICON: Record<string, string> = {
 /** Chat with the agent. It reads ENS, picks a service and fills in the order. */
 export function AgentChat({
   signedIn,
+  demoOnly = false,
   files,
   selected,
   reportId,
+  privateReport = false,
+  standardAvailable = true,
+  deepAvailable = false,
   onAction,
 }: {
   signedIn: boolean;
+  demoOnly?: boolean;
   files: File[];
   selected: string | null;
   reportId: string | null;
-  onAction: (action: AgentAction) => void;
+  privateReport?: boolean;
+  standardAvailable?: boolean;
+  deepAvailable?: boolean;
+  onAction?: (action: AgentAction) => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [preferDeep, setPreferDeep] = useState(false);
+  const mode: AgentMode = deepAvailable && (preferDeep || !standardAvailable) ? "deep" : "standard";
   const listRef = useRef<HTMLDivElement>(null);
   const lastReport = useRef<string | null>(null);
 
@@ -84,6 +96,7 @@ export function AgentChat({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          mode,
           messages: history.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })),
           context: {
             files: files.map((f) => ({ name: f.name, size: f.size })),
@@ -96,9 +109,9 @@ export function AgentChat({
       if (!res.ok) throw new Error(data.error || `Agent failed (${res.status})`);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: data.reply, steps: data.steps, action: data.action },
+        { role: "assistant", content: data.reply, steps: data.steps, action: data.action, mode: data.mode },
       ]);
-      if (data.action) onAction(data.action as AgentAction);
+      if (data.action) onAction?.(data.action as AgentAction);
     } catch (err) {
       setMessages((prev) => [...prev, { role: "assistant", content: friendlyError(err), error: true }]);
     } finally {
@@ -111,11 +124,15 @@ export function AgentChat({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            Ask the agent <Pill tone="accent">picks the service for you</Pill>
+            {privateReport ? "Ask about this report" : "Ask the agent"}
+            {!privateReport && <Pill tone="accent">Service discovery</Pill>}
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            Say what you want to learn. The agent reads the services from ENS, chooses one and prepares the order.
-            You approve the payment.
+            {privateReport
+              ? "When you ask a question, the selected model can read this report’s peak summary."
+              : demoOnly
+              ? "Ask how to profile the bundled sample or interpret the results."
+              : "Say what you want to learn. The agent reads the services from ENS and prepares the order for your approval."}
           </p>
         </div>
         {messages.length > 0 && (
@@ -128,6 +145,18 @@ export function AgentChat({
           </button>
         )}
       </div>
+      {deepAvailable && (
+        <label className="flex flex-wrap items-center gap-2 text-xs text-gray-300">
+          Reasoning mode
+          <select
+            value={mode} disabled={thinking} onChange={(event) => setPreferDeep(event.target.value === "deep")}
+            className="rounded-md border border-gray-700 bg-gray-950 px-2 py-1 text-sm text-gray-100"
+          >
+            {standardAvailable && <option value="standard">Standard</option>}
+            <option value="deep">Deep reasoning · Nebius</option>
+          </select>
+        </label>
+      )}
 
       {messages.length > 0 && (
         <div ref={listRef} className="max-h-96 overflow-y-auto space-y-3 pr-1">
@@ -144,6 +173,7 @@ export function AgentChat({
                   i
                 </div>
                 <div className="min-w-0 max-w-[85%] space-y-2">
+                  {m.mode === "deep" && <div className="text-xs text-gray-400">Nebius · Deep reasoning</div>}
                   {m.steps && m.steps.length > 0 && (
                     <ul className="space-y-1">
                       {m.steps.map((s, j) => (
@@ -166,7 +196,9 @@ export function AgentChat({
                         Selected <span className="font-mono">{m.action.service}</span>
                       </div>
                       <div className="text-gray-300 mt-0.5">{m.action.reason}</div>
-                      <div className="text-gray-500 mt-1">Add your files below, then pay on the right.</div>
+                      <div className="text-gray-400 mt-1">
+                        {demoOnly ? "Run the bundled sample from the summary." : "Add your files below, then run from the summary."}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -175,7 +207,7 @@ export function AgentChat({
           )}
           {thinking && (
             <div className="flex gap-2.5 items-center text-xs text-gray-400">
-              <Spinner /> The agent is reading ENS and thinking…
+              <Spinner /> {privateReport ? "Interpreting the report…" : "The agent is checking the directory…"}
             </div>
           )}
         </div>
@@ -183,7 +215,7 @@ export function AgentChat({
 
       {messages.length === 0 && signedIn && (
         <div className="flex flex-wrap gap-2">
-          {EXAMPLES.map((ex) => (
+          {(privateReport ? ["Which peaks dominate this report?"] : demoOnly ? ["What can the synthetic sample tell me?"] : EXAMPLES).map((ex) => (
             <button
               key={ex}
               type="button"
@@ -212,7 +244,7 @@ export function AgentChat({
               ? "Sign in with your wallet to talk to the agent"
               : reportId
                 ? "Ask about your results…"
-                : "e.g. I have a lavender oil run, what's in it?"
+                : demoOnly ? "Ask about the synthetic sample…" : "e.g. I have a lavender oil run, what's in it?"
           }
           className="flex-1 px-3 py-2.5 text-sm bg-gray-950/60 border border-gray-700 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
         />

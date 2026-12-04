@@ -37,8 +37,9 @@ def is_report_id(value: str) -> bool:
     return bool(_REPORT_ID.match(value))
 
 
-def save_report(
+def build_report(
     *,
+    report_id: str,
     settings: Settings,
     service_name: str,
     service_label: str,
@@ -50,8 +51,7 @@ def save_report(
     payment: dict[str, Any] | None = None,
     user: str | None = None,
 ) -> dict[str, Any]:
-    report_id = secrets.token_hex(8)
-    report = {
+    return {
         "id": report_id,
         "service": service_name,
         "label": service_label,
@@ -66,6 +66,27 @@ def save_report(
         "result_url": f"{settings.public_url}/reports/{report_id}/result",
         "summary": summary,
     }
+
+
+def save_report(
+    *,
+    settings: Settings,
+    service_name: str,
+    service_label: str,
+    code_sha256: str,
+    inputs: list[dict[str, Any]],
+    params: dict[str, Any],
+    output: dict[str, Any],
+    summary: dict[str, Any],
+    payment: dict[str, Any] | None = None,
+    user: str | None = None,
+) -> dict[str, Any]:
+    report_id = secrets.token_hex(8)
+    report = build_report(
+        report_id=report_id, settings=settings, service_name=service_name,
+        service_label=service_label, code_sha256=code_sha256, inputs=inputs,
+        params=params, output=output, summary=summary, payment=payment, user=user,
+    )
     settings.reports_dir.mkdir(parents=True, exist_ok=True)
     (settings.reports_dir / f"{report_id}.result.json").write_text(
         json.dumps(output, default=str)

@@ -9,7 +9,10 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@bloxchain/contracts": "2.0.0",
+    "@bloxchain/sdk": "2.0.2",
     "@tanstack/react-query": "^5.108.4",
+    "@vercel/blob": "^2.9.0",
     "next": "^15.3.0",
     "plotly.js-dist-min": "^3.0.1",
     "react": "^19.0.0",

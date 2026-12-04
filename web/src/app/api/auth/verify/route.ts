@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createPublicClient, http, type Hex } from "viem";
+import { createPublicClient, http, verifyMessage, type Hex } from "viem";
 import { sepolia } from "viem/chains";
-import { parseSiweMessage } from "viem/siwe";
+import { parseSiweMessage, validateSiweMessage } from "viem/siwe";
 import { NONCE_COOKIE, setSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const client = createPublicClient({ chain: sepolia, transport: http(process.env.RPC_URL || undefined) });
+const client = createPublicClient({
+  chain: sepolia,
+  transport: http(process.env.RPC_URL || undefined, { timeout: 4500, retryCount: 0 }),
+});
 
 /** Check a signed Sign-In with Ethereum message and start a session. */
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -18,9 +21,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const fields = parseSiweMessage(message);
   const host = req.headers.get("host") ?? "";
-  // verifySiweMessage also supports smart-contract wallets (ERC-1271 / ERC-6492).
-  const valid = await client.verifySiweMessage({ message, signature, nonce, domain: host });
-  if (!valid || !fields.address || fields.chainId !== sepolia.id) {
+  if (!host || !fields.address || fields.chainId !== sepolia.id ||
+    !validateSiweMessage({ message: fields, nonce, domain: host })) {
+    return NextResponse.json({ error: "Invalid sign-in message." }, { status: 401 });
+  }
+  // Recover regular wallet signatures locally before attempting contract verification.
+  const regularWallet = await verifyMessage({ address: fields.address, message, signature }).catch(() => false);
+  const valid = regularWallet ||
+    await client.verifySiweMessage({ message, signature, nonce, domain: host }).catch(() => false);
+  if (!valid) {
     return NextResponse.json({ error: "Invalid sign-in signature." }, { status: 401 });
   }
   const res = NextResponse.json({ address: fields.address });

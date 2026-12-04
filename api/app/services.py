@@ -22,6 +22,7 @@ from app.mona import identify_top_peaks
 # Prefix for our own ENS text record keys (reverse-domain style).
 # Change it together with the project name.
 RECORD_PREFIX = "xyz.invoka"
+DEMO_LABEL = "gcms-profile"
 
 _APP_DIR = Path(__file__).resolve().parent
 _CODE_FILES = ("gcms.py", "comparison.py", "mona.py", "services.py")
@@ -79,6 +80,10 @@ SERVICES: dict[str, Service] = {
 }
 
 
+def available_services(settings: Settings) -> dict[str, Service]:
+    return {DEMO_LABEL: SERVICES[DEMO_LABEL]} if settings.demo_only else SERVICES
+
+
 def code_sha256() -> str:
     """Hash of the analysis code. Published on ENS so anyone can check what a name runs."""
     digest = hashlib.sha256()
@@ -94,13 +99,15 @@ def ens_name(service: Service, settings: Settings) -> str:
 
 def service_urls(service: Service, settings: Settings) -> dict[str, str]:
     base = f"{settings.public_url}/services/{service.label}"
-    return {
+    urls = {
         "manifest": base,
-        "run": f"{base}/run",
-        "run_from_urls": f"{base}/run-from-urls",
+        "run": f"{base}/run-demo" if settings.demo_only else f"{base}/run",
         "reports": f"{base}/reports",
         "mcp": f"{settings.public_url}/mcp",
     }
+    if not settings.demo_only:
+        urls["run_from_urls"] = f"{base}/run-from-urls"
+    return urls
 
 
 def manifest(service: Service, settings: Settings) -> dict[str, Any]:
@@ -112,10 +119,11 @@ def manifest(service: Service, settings: Settings) -> dict[str, Any]:
         "description": service.description,
         "code_sha256": code_sha256(),
         "input": {
-            "format": "mzML or mzML.gz",
-            "min_files": service.min_files,
-            "max_files": service.max_files,
-            "params": {
+            "mode": "demo" if settings.demo_only else "upload",
+            "format": "bundled synthetic mzML" if settings.demo_only else "mzML or mzML.gz",
+            "min_files": 0 if settings.demo_only else service.min_files,
+            "max_files": 0 if settings.demo_only else service.max_files,
+            "params": {} if settings.demo_only else {
                 "noise_threshold_percent": {
                     "type": "number",
                     "default": settings.default_noise_threshold_percent,
@@ -126,7 +134,10 @@ def manifest(service: Service, settings: Settings) -> dict[str, Any]:
         "output": "A report (input hashes, code hash, payment, summary) plus the full result JSON.",
         "payment": payment_info(service, settings),
         "endpoints": service_urls(service, settings),
-        "mcp_tool": {"name": "run_service", "arguments": {"service": service.label}},
+        "mcp_tool": {
+            "name": "run_demo" if settings.demo_only else "run_service",
+            "arguments": {"service": service.label},
+        },
     }
 
 
@@ -152,13 +163,23 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         if service.min_files == service.max_files
         else f"{service.min_files}-{service.max_files}"
     )
-    agent_context = (
-        f"{service.title}. {service.description} "
-        f"Input: {files} mzML file URL(s). "
-        f"Call the MCP tool run_service with service=\"{service.label}\", "
-        f"or POST JSON {{\"file_urls\": [...]}} to {urls['run_from_urls']}. "
-        "Every run returns a report with input and result hashes."
-    )
+    if settings.demo_only:
+        input_type, files, run_url = "demo", "0", urls["run"]
+        agent_context = (
+            f"{service.title}. Run the bundled synthetic GC-MS sample. "
+            f"Call the MCP tool run_demo with service=\"{service.label}\", "
+            f"or POST to {run_url} with an empty body. "
+            "The report includes the input, result and analysis code hashes."
+        )
+    else:
+        input_type, run_url = "mzML", urls["run_from_urls"]
+        agent_context = (
+            f"{service.title}. {service.description} "
+            f"Input: {files} mzML file URL(s). "
+            f"Call the MCP tool run_service with service=\"{service.label}\", "
+            f"or POST JSON {{\"file_urls\": [...]}} to {run_url}. "
+            "Every run returns a report with input and result hashes."
+        )
     if settings.payments_enabled:
         agent_context += (
             f" Price: {service.price} {settings.payment_symbol} per run, paid with x402 "
@@ -167,9 +188,9 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         )
     compact = {
         "v": 1,
-        "input": "mzML",
+        "input": input_type,
         "files": files,
-        "run": urls["run_from_urls"],
+        "run": run_url,
     }
     records = {
         "description": service.description,
@@ -181,7 +202,10 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         f"{RECORD_PREFIX}.code": code_sha256(),
         f"{RECORD_PREFIX}.reports": urls["reports"],
     }
-    if settings.payments_enabled:
+    if settings.demo_only:
+        records[f"{RECORD_PREFIX}.price"] = ""
+        records[f"{RECORD_PREFIX}.payment"] = ""
+    elif settings.payments_enabled:
         records[f"{RECORD_PREFIX}.price"] = f"{service.price} {settings.payment_symbol}"
         records[f"{RECORD_PREFIX}.payment"] = json.dumps(
             {
@@ -203,7 +227,7 @@ def parent_records(settings: Settings) -> dict[str, str]:
         "description": "Services you call by ENS name, one name per service.",
         "url": settings.public_url,
         "agent-endpoint[mcp]": f"{settings.public_url}/mcp",
-        f"{RECORD_PREFIX}.services": ",".join(SERVICES),
+        f"{RECORD_PREFIX}.services": ",".join(available_services(settings)),
         **(
             {f"{RECORD_PREFIX}.agents": settings.buyer_agent_label}
             if settings.buyer_agent_address
@@ -247,9 +271,9 @@ def ens_records(settings: Settings) -> dict[str, Any]:
                 "name": ens_name(s, settings),
                 "records": service_records(s, settings),
                 # ENS addr record (ETH coin type): who gets paid for this service.
-                "address": settings.payee_address or None,
+                "address": settings.payee_address if settings.payments_enabled else None,
             }
-            for s in SERVICES.values()
+            for s in available_services(settings).values()
         ],
         "agents": agent_records(settings),
     }

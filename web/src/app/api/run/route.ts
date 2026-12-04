@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listServices } from "@/lib/ens";
+import { demoOnly, listServices, serviceEndpoint } from "@/lib/ens";
 import { getSessionAddress } from "@/lib/session";
 import {
   agent,
@@ -30,22 +30,40 @@ interface Step {
  * 5. The service settles through the facilitator and returns PAYMENT-RESPONSE.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const user = getSessionAddress(request);
-  if (!user) {
+  const user = demoOnly ? null : getSessionAddress(request);
+  if (!demoOnly && !user) {
     return NextResponse.json({ error: "Sign in with your wallet first." }, { status: 401 });
   }
   const steps: Step[] = [];
   const name = request.nextUrl.searchParams.get("name") ?? "";
   const { services } = await listServices();
   const service = services.find((s) => s.name === name);
-  const runUrl = service?.manifest?.endpoints?.run;
+  const path = `/services/${service?.label}/${demoOnly ? "run-demo" : "run"}`;
+  const runUrl = serviceEndpoint(service?.manifest?.endpoints?.run, path);
   if (!service || !runUrl) {
     return NextResponse.json({ error: `No runnable service named '${name}'.` }, { status: 404 });
   }
   steps.push({ title: "Found on ENS", detail: `${service.name} → ${runUrl}` });
 
+  // Public demo mode (Vercel): the bundled sample runs for free, nothing is paid.
+  if (demoOnly) {
+    try {
+      const upstream = await fetch(runUrl, { method: "POST", redirect: "error", signal: AbortSignal.timeout(20000) });
+      const text = await upstream.text();
+      let payload: unknown;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = { error: text || "Unexpected non-JSON response." };
+      }
+      return NextResponse.json(payload, { status: upstream.status });
+    } catch {
+      return NextResponse.json({ error: "Could not reach the demo API." }, { status: 502 });
+    }
+  }
+
   const form = await request.formData();
-  form.set("user", user);
+  form.set("user", user!);
 
   try {
     // 2. Ask the price (no files sent yet).

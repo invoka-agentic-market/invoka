@@ -89,6 +89,46 @@ class AIReportTests(unittest.TestCase):
         self.assertIn("busy", res.json()["detail"])
         self.assertEqual(post.await_count, 4)
 
+    def test_hosted_ai_report_requires_proxy_and_persists_in_blob(self) -> None:
+        from types import SimpleNamespace
+
+        from vercel import blob
+
+        stored: dict[str, bytes] = {}
+
+        async def get_blob(path, *, access):
+            self.assertEqual(access, "private")
+            if path not in stored:
+                raise blob.BlobNotFoundError("No stored report")
+            return SimpleNamespace(body=stored[path])
+
+        async def put_blob(path, body, *, access, content_type):
+            self.assertEqual(access, "private")
+            self.assertEqual(content_type, "application/json")
+            stored[path] = body
+
+        env = {"VERCEL": "1", "AI_API_KEY": "test", "AI_MODEL": "test-model",
+               "INVOKA_INTERNAL_API_SECRET": "test-proxy-token"}
+        response = httpx.Response(
+            200, json={"choices": [{"message": {"content": "Two expected peaks."}}]},
+            request=httpx.Request("POST", "https://ai.example/chat/completions"),
+        )
+        with mock.patch.dict(os.environ, env), mock.patch.object(blob, "get_blob", get_blob), \
+                mock.patch.object(blob, "put_blob", put_blob), \
+                mock.patch("httpx.AsyncClient.post", mock.AsyncMock(return_value=response)) as provider:
+            run = self.client.post("/services/gcms-profile/run-demo")
+            self.assertEqual(run.status_code, 200, run.text)
+            report_id = run.json()["report"]["id"]
+            path = f"/reports/{report_id}/ai-report"
+            self.assertEqual(self.client.post(path).status_code, 403)
+            self.assertEqual(self.client.get(path).status_code, 404)
+            headers = {"x-invoka-internal-token": env["INVOKA_INTERNAL_API_SECRET"]}
+            first = self.client.post(path, headers=headers)
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(first.json(), self.client.get(path).json())
+            self.assertEqual(first.json(), self.client.post(path, headers=headers).json())
+            self.assertEqual(provider.await_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
