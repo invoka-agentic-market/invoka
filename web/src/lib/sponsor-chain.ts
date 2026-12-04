@@ -154,7 +154,7 @@ export async function tradingApiQuote(
   };
 }
 
-/** Read-only quote for the fixed 0.50 USDC sample job (the /sponsors page and /api/sponsors). */
+/** Read-only quote for the fixed 0.50 USDC sample job (the /transparency page and /api/sponsors). */
 export async function quoteAnalysis() {
   const best = await bestExactOutputQuote(USDC, ANALYSIS_PRICE);
   return {
@@ -165,7 +165,7 @@ export async function quoteAnalysis() {
 }
 
 /**
- * Check a recorded funding swap on chain (UNISWAP_SWAP_TX, shown on /sponsors): a successful
+ * Check a recorded funding swap on chain (UNISWAP_SWAP_TX, shown on /transparency): a successful
  * SwapRouter02 transaction whose Swap event comes from the official v3 pool for WETH and the
  * token it bought. Returns null when the hash is missing or does not check out.
  */

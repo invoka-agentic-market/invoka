@@ -1,4 +1,4 @@
-// Runs the /sponsors ParticleCS check (src/lib/particle.ts) locally against Base Sepolia, then checks
+// Runs the /transparency ParticleCS check (src/lib/particle.ts) locally against Base Sepolia, then checks
 // that wrong evidence is not accepted. Sends nothing and needs no keys. Needs Node 22.18+.
 //
 //   cd web

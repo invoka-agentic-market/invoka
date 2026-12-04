@@ -1,5 +1,5 @@
 /**
- * Bloxchain (ParticleCS) evidence for /sponsors, read from Base Sepolia.
+ * Bloxchain (ParticleCS) evidence for /transparency, read from Base Sepolia.
  *
  * The lab's budget sits in a BasicAccount minted by the official BasicFactory. The buyer agent's role
  * may only request a native-ETH top-up (executeWithTimeLock); the owner approves. This file checks:

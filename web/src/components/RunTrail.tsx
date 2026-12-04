@@ -11,7 +11,7 @@ export interface TrailStep {
   link?: string;
 }
 
-/** What /api/agent-info says about the buyer agent and the sponsor switches. */
+/** What /api/agent-info says about the buyer agent and its settings. */
 export interface TrailAgent {
   name: string;
   funding?: "auto" | "swap" | "off";
@@ -34,7 +34,7 @@ const PILL: Record<State, { label: string; className: string }> = {
   error: { label: "failed", className: "border-red-900 text-red-200 bg-red-950/50" },
 };
 
-const SPONSOR = {
+const SERVICE = {
   ens: { label: "ENS", className: "bg-sky-500/15 text-sky-300 border-sky-800" },
   x402: { label: "x402", className: "bg-blue-500/15 text-blue-300 border-blue-800" },
   uniswap: { label: "Uniswap", className: "bg-pink-500/15 text-pink-300 border-pink-800" },
@@ -42,7 +42,7 @@ const SPONSOR = {
 };
 
 interface Row {
-  sponsor: keyof typeof SPONSOR;
+  by: keyof typeof SERVICE;
   title: string;
   state: State;
   text: string;
@@ -53,11 +53,11 @@ interface Row {
 const eth = (wei?: string | null) => (wei ? Number(formatEther(BigInt(wei))).toFixed(4) : "?");
 
 /**
- * What each sponsor integration does in a run, in plain words: before the run what will happen,
+ * What happens at each stage of a run, in plain words: before the run what will happen,
  * while it runs what is going on, and afterwards what happened, with the transaction links.
  * Built only from the run's steps and the agent's settings, so it never guesses.
  */
-export function SponsorTrail({
+export function RunTrail({
   phase,
   isPaid,
   price,
@@ -91,7 +91,7 @@ export function SponsorTrail({
   const t = agent?.topUp;
 
   // ENS: discovery and the checks before paying; afterwards the agent's own purchase record.
-  const ens: Row = { sponsor: "ens", title: "Find and check the service", state: "ready", text: "" };
+  const ens: Row = { by: "ens", title: "Find and check the service", state: "ready", text: "" };
   if (idle) {
     ens.text = `Finds ${service} by its ENS name, then checks the price, payee and network against its records before paying.`;
     ens.note = agent?.ensUpdates ? `After paying, the agent writes the purchase to its own name, ${agent.name}.` : undefined;
@@ -109,7 +109,7 @@ export function SponsorTrail({
       ens.note = "The purchase was not written to ENS this time (the agent needs Sepolia ETH for gas).";
       ens.state = "warn";
     } else if (settled) {
-      ens.note = "Writing purchases to ENS is off (AGENT_ENS_UPDATES).";
+      ens.note = "Recording purchases on ENS is turned off.";
     }
   } else if (failed) {
     ens.state = "error";
@@ -117,7 +117,7 @@ export function SponsorTrail({
   }
 
   // x402: the payment itself.
-  const pay: Row = { sponsor: "x402", title: "Pay the service", state: "ready", text: "" };
+  const pay: Row = { by: "x402", title: "Pay the service", state: "ready", text: "" };
   if (!isPaid) {
     pay.state = "skipped";
     pay.text = "Free service: nothing to pay.";
@@ -143,7 +143,7 @@ export function SponsorTrail({
   }
 
   // Uniswap: buy the payment token before paying, when the agent is short (or always in swap mode).
-  const uni: Row = { sponsor: "uniswap", title: "Get the USDC to pay with", state: "ready", text: "" };
+  const uni: Row = { by: "uniswap", title: "Get the USDC to pay with", state: "ready", text: "" };
   if (funding === "off") {
     uni.state = "off";
     uni.text = "Swaps are off: the agent pays from the USDC it already holds.";
@@ -173,11 +173,11 @@ export function SponsorTrail({
   }
 
   // Bloxchain: when low on ETH, the agent asks the lab's governed account; only the owner can approve.
-  const blox: Row = { sponsor: "bloxchain", title: "Ask the lab for more ETH", state: "ready", text: "" };
+  const blox: Row = { by: "bloxchain", title: "Ask the lab for more ETH", state: "ready", text: "" };
   const accountLink = t?.account ? { label: "Governed account ↗", href: `https://sepolia.basescan.org/address/${t.account}`, className: "text-violet-300" } : null;
   if (!t?.enabled) {
     blox.state = "off";
-    blox.text = "Top-up requests are off. The lab's governed account and its rules are on the Sponsors page.";
+    blox.text = "Top-up requests are off. The lab's governed account and its rules are on the Transparency page.";
   } else if (idle || running) {
     blox.state = "ready";
     blox.text = `After paying, if the agent has under ${eth(t.belowWei)} ETH, it asks the lab's governed account for 0.0003 ETH. Its role can only ask; the owner approves.`;
@@ -199,19 +199,19 @@ export function SponsorTrail({
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">
-          {idle ? "What each sponsor will do" : running ? "Sponsors, live" : "What each sponsor did"}
+          {idle ? "How this run works" : running ? "Running…" : "What happened"}
         </h2>
-        <a href="/sponsors" className="text-[11px] text-blue-300 hover:underline">
-          On-chain proof →
+        <a href="/transparency" className="text-[11px] text-blue-300 hover:underline">
+          Check it on chain →
         </a>
       </div>
       <ol className="space-y-2.5">
         {rows.map((row) => (
-          <li key={row.sponsor} className={`rounded-lg border border-gray-800 p-2.5 ${row.state === "off" ? "opacity-60" : ""}`}>
+          <li key={row.by} className={`rounded-lg border border-gray-800 p-2.5 ${row.state === "off" ? "opacity-60" : ""}`}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${SPONSOR[row.sponsor].className}`}>
-                  {SPONSOR[row.sponsor].label}
+                <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${SERVICE[row.by].className}`}>
+                  {SERVICE[row.by].label}
                 </span>
                 <span className="truncate text-xs font-medium text-gray-100">{row.title}</span>
               </div>

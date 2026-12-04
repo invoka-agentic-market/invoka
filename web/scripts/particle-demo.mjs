@@ -354,7 +354,7 @@ async function request() {
   console.log({ agentSimulation: `ok, ledger tx #${txId}`, outsiderSimulation: outsider?.name ?? "PASSED (unexpected)", value: fmt(TOPUP_WEI), payee: a.agent.address });
   if (outsider?.name !== "NoPermission") throw new Error("The outsider is not refused with NoPermission. Stopping.");
   if (!SEND) return console.log("Simulation passed. Re-run with --send to submit the agent's request.");
-  // The first request is the evidence on /sponsors (log.request); later ones (--force) go to log.requests.
+  // The first request is the evidence on /transparency (log.request); later ones (--force) go to log.requests.
   const extra = Boolean(log.request);
   const receipt = await send({
     name: extra ? "request-extra" : "request", what: `ALLOWED: the agent (concierge.labagents.eth) requests a ${formatEther(TOPUP_WEI)} ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner`,

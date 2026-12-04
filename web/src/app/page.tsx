@@ -7,7 +7,7 @@ import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
 import { PrivateAnalysis } from "@/components/PrivateAnalysis";
-import { SponsorTrail } from "@/components/SponsorTrail";
+import { RunTrail } from "@/components/RunTrail";
 import { WalletBar, type Session } from "@/components/WalletBar";
 import {
   Card,
@@ -424,8 +424,8 @@ export default function HomePage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
-            <a href="/sponsors" className="text-xs text-gray-300 hover:text-white">
-              Sponsors
+            <a href="/transparency" className="text-xs text-gray-300 hover:text-white">
+              Transparency
             </a>
             {directory && !directory.error && (!demoOnly || hostedAiAvailable || privateAnalysesAvailable) && (
               <WalletBar onSession={setSession} />
@@ -451,8 +451,8 @@ export default function HomePage() {
         )}
         <div id="sample-workspace" hidden={privateAnalysesAvailable && !showSample} className="space-y-6">
         {demoOnly && (
-          <a className="inline-block text-sm text-blue-300 hover:underline" href="/sponsors">
-            View sponsor integration status
+          <a className="inline-block text-sm text-blue-300 hover:underline" href="/transparency">
+            See how the agent works on chain
           </a>
         )}
         <Stepper steps={steps} />
@@ -795,7 +795,7 @@ export default function HomePage() {
                   )}
                 </dl>
               ) : (
-                <p className="text-xs text-gray-400">Set AGENT_PRIVATE_KEY in web/.env to let the agent pay services.</p>
+                <p className="text-xs text-gray-400">Paying services is not set up on this server yet.</p>
               )}
               <p className="text-[11px] text-gray-500">
                 Pays services with x402 after checking their ENS records. It never pays more than its limit. It can
@@ -912,7 +912,7 @@ export default function HomePage() {
 
             {!demoOnly && agentInfo?.enabled && (
               <Card className="p-4">
-                <SponsorTrail
+                <RunTrail
                   phase={phase}
                   isPaid={Boolean(isPaid)}
                   price={service?.price ?? undefined}
