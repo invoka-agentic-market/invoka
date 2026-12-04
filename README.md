@@ -35,9 +35,9 @@ The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on B
 1. The service answers HTTP 402. The agent checks the request against the service's ENS records ([route.ts#L112](web/src/app/api/run/route.ts#L112)).
 2. [`fundPayment`](web/src/lib/swap.ts#L86) reads the agent's balance of the requested token and decides how much to buy ([`amountToBuy`](web/src/lib/sponsor-chain.ts#L144)).
 3. [`bestExactOutputQuote`](web/src/lib/sponsor-chain.ts#L65) gets a QuoterV2 exact-output quote from every fee tier (0.01%, 0.05%, 0.3%, 1%) at one block, and takes the cheapest pool.
-4. The quote plus 1% slippage must fit the agent's swap cap of 0.0003 ETH ([`maxEthIn`](web/src/lib/sponsor-chain.ts#L151), [cap check](web/src/lib/swap.ts#L123)).
-5. One transaction to SwapRouter02: `multicall(deadline, [exactOutputSingle, refundETH])`, paid in ETH, with the agent as recipient ([`fundingSwapCall`](web/src/lib/sponsor-chain.ts#L159)). It is simulated right before it is sent ([swap.ts#L146](web/src/lib/swap.ts#L146)). The ETH actually spent is read from the pool's `Swap` event ([swap.ts#L169](web/src/lib/swap.ts#L169)).
-6. Only then does the agent sign the x402 payment ([route.ts#L119](web/src/app/api/run/route.ts#L119)). The run's steps and receipt show the swap with a Basescan link ([page.tsx#L1034](web/src/app/page.tsx#L1034)). If any step fails, nothing is paid.
+4. The quote plus 1% slippage must fit the agent's swap cap of 0.0003 ETH ([`maxEthIn`](web/src/lib/sponsor-chain.ts#L151), [cap check](web/src/lib/swap.ts#L132)).
+5. One transaction to SwapRouter02: `multicall(deadline, [exactOutputSingle, refundETH])`, paid in ETH, with the agent as recipient ([`fundingSwapCall`](web/src/lib/sponsor-chain.ts#L159)). It is simulated right before it is sent ([swap.ts#L155](web/src/lib/swap.ts#L155)). The ETH actually spent is read from the pool's `Swap` event ([swap.ts#L178](web/src/lib/swap.ts#L178)).
+6. Only then does the agent sign the x402 payment ([route.ts#L119](web/src/app/api/run/route.ts#L119)). The run's steps and receipt show the swap with a Basescan link ([page.tsx#L1041](web/src/app/page.tsx#L1041)). If any step fails, nothing is paid.
 
 `AGENT_FUNDING=auto` (default) swaps only when the agent is short. `swap` buys the full price before every payment, for a repeatable demo. `off` never swaps. The [sponsors page](https://invoka-iota.vercel.app/sponsors) shows the mode, the live quote, and a recorded swap (`UNISWAP_SWAP_TX`) verified on chain ([`verifySwap`](web/src/lib/sponsor-chain.ts#L99)).
 

@@ -342,6 +342,8 @@ export default function HomePage() {
   const payStep = runSteps.find((st) => st.title.startsWith("Payment settled"));
   // Set when the agent first bought the payment token on Uniswap (lib/swap.ts).
   const fundStep = runSteps.find((st) => st.title.startsWith("Funded by a Uniswap swap"));
+  // Set when the agent wrote the purchase to its own ENS name (delegated record, AGENT_ENS_UPDATES=1).
+  const ensStep = runSteps.find((st) => st.title.includes("recorded the purchase on its ENS name"));
   const paymentState: StepState = !isPaid
     ? "skipped"
     : payStep
@@ -824,6 +826,11 @@ export default function HomePage() {
                                   {payStep?.link && (
                                     <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">
                                       {payStep.detail} ↗
+                                    </a>
+                                  )}
+                                  {ensStep?.link && (
+                                    <a className="text-emerald-300 hover:text-emerald-200" href={ensStep.link} target="_blank" rel="noreferrer">
+                                      Recorded on its ENS name by the agent itself ↗
                                     </a>
                                   )}
                                 </span>

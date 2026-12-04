@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { formatEther, formatUnits } from "viem";
-import { demoOnly, listServices, serviceEndpoint } from "@/lib/ens";
+import { demoOnly, LAST_PURCHASE_KEY, listServices, recordPurchaseOnEns, serviceEndpoint } from "@/lib/ens";
 import { getSessionAddress } from "@/lib/session";
 import { fundPayment, type Funding } from "@/lib/swap";
 import {
@@ -151,6 +151,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         detail: `${settlement.transaction.slice(0, 10)}… on ${settlement.network}`,
         link: explorerTx(settlement.network, settlement.transaction),
       });
+      // ENS Enhanced Access Control: the agent writes this purchase to its own name, with its
+      // own key (the owner delegated only this record). Off unless AGENT_ENS_UPDATES=1;
+      // never fails the run.
+      const ensTx = await recordPurchaseOnEns({
+        service: service.name,
+        amount: service.price ?? "",
+        tx: settlement.transaction as `0x${string}`,
+        network: settlement.network,
+      });
+      if (ensTx) {
+        steps.push({
+          title: `${agent.name} recorded the purchase on its ENS name`,
+          detail: `${LAST_PURCHASE_KEY}, written with its own key (delegated by the ENS owner)`,
+          link: `https://sepolia.etherscan.io/tx/${ensTx}`,
+        });
+      }
     }
     return NextResponse.json({ ...payload, settlement, funding, agent: { name: agent.name, address: agent.address }, steps });
   } catch (err) {
