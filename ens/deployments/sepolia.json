@@ -1,0 +1,63 @@
+{
+  "chainId": 11155111,
+  "parent": "labagents.eth",
+  "txs": [
+    {
+      "at": "2026-12-04T05:13:49.522Z",
+      "step": "ENSv2 subnames under labagents.eth: deploy the subname registry 0x4e4Df6f64e5127E068008644B60a867c259cAE6c (UserRegistry proxy; 0x3bcb88c92F45035b401F592534f766E7aEdD3535 gets all roles)",
+      "hash": "0x6d91085ce0a9d8606457efea7f3d31147ff573ba258a163d0f4d9f60281e3a5c",
+      "url": "https://sepolia.etherscan.io/tx/0x6d91085ce0a9d8606457efea7f3d31147ff573ba258a163d0f4d9f60281e3a5c",
+      "block": "12267542",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:14:02.873Z",
+      "step": "ENSv2 subnames under labagents.eth: register gcms-profile.labagents.eth: owner 0x3bcb88c92F45035b401F592534f766E7aEdD3535, resolver 0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A (unchanged), expires with the parent",
+      "hash": "0x7c42e7c6baa2e9da4b03af8461260ae2172af0b2e0b4dc0d6b24f36f7feb9c09",
+      "url": "https://sepolia.etherscan.io/tx/0x7c42e7c6baa2e9da4b03af8461260ae2172af0b2e0b4dc0d6b24f36f7feb9c09",
+      "block": "12267543",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:14:16.180Z",
+      "step": "ENSv2 subnames under labagents.eth: register gcms-identify.labagents.eth: owner 0x3bcb88c92F45035b401F592534f766E7aEdD3535, resolver 0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A (unchanged), expires with the parent",
+      "hash": "0x5fd6073aa154bcefe4329daf70f28171f77ebe524df863c7c07fe8a861bc965e",
+      "url": "https://sepolia.etherscan.io/tx/0x5fd6073aa154bcefe4329daf70f28171f77ebe524df863c7c07fe8a861bc965e",
+      "block": "12267544",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:14:38.142Z",
+      "step": "ENSv2 subnames under labagents.eth: register gcms-compare.labagents.eth: owner 0x3bcb88c92F45035b401F592534f766E7aEdD3535, resolver 0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A (unchanged), expires with the parent",
+      "hash": "0x5bc48b93cc171f47838811387156d58f43c8b071a2275252be97652a55338e46",
+      "url": "https://sepolia.etherscan.io/tx/0x5bc48b93cc171f47838811387156d58f43c8b071a2275252be97652a55338e46",
+      "block": "12267545",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:14:51.551Z",
+      "step": "ENSv2 subnames under labagents.eth: register concierge.labagents.eth: owner 0xa888841a5eF670Fe103BD050a6386800daAA8A94, resolver 0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A (unchanged), expires with the parent",
+      "hash": "0x41ebd210a60bce3f54bd8225dc32b678e36a854fba44312fed4de98ca53bbe26",
+      "url": "https://sepolia.etherscan.io/tx/0x41ebd210a60bce3f54bd8225dc32b678e36a854fba44312fed4de98ca53bbe26",
+      "block": "12267546",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:15:04.914Z",
+      "step": "ENSv2 subnames under labagents.eth: set the registry's parent to labagents.eth",
+      "hash": "0x2c7adbaa54333156e752d46bbdbb732c4c41fb0cef78c1f7ff8bf86aa832c799",
+      "url": "https://sepolia.etherscan.io/tx/0x2c7adbaa54333156e752d46bbdbb732c4c41fb0cef78c1f7ff8bf86aa832c799",
+      "block": "12267547",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:15:14.033Z",
+      "step": "ENSv2 subnames under labagents.eth: point labagents.eth at the subname registry (undo: setSubregistry to 0x0)",
+      "hash": "0x39e2f2762b6695e958466700a2a74cbf46e9a6c1f9591cb3ade0347a6688542d",
+      "url": "https://sepolia.etherscan.io/tx/0x39e2f2762b6695e958466700a2a74cbf46e9a6c1f9591cb3ade0347a6688542d",
+      "block": "12267548",
+      "status": "success"
+    }
+  ],
+  "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c"
+}
