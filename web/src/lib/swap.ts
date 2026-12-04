@@ -108,7 +108,16 @@ async function swapIfShort(
   amount: bigint,
   token: { symbol?: string; decimals?: number },
 ): Promise<Funding | null> {
-  const balance = await client.readContract({ address: tokenOut, abi: erc20Abi, functionName: "balanceOf", args: [agent.address] });
+  // "swap" always buys the full price, so only "auto" needs the balance. If it cannot be
+  // read, pay as before: the facilitator checks the funds and nothing is charged if short.
+  let balance = BigInt(0);
+  if (mode === "auto") {
+    try {
+      balance = await client.readContract({ address: tokenOut, abi: erc20Abi, functionName: "balanceOf", args: [agent.address] });
+    } catch {
+      return null;
+    }
+  }
   const buy = amountToBuy(mode, balance, amount);
   if (buy === BigInt(0)) return null;
   const label = `${formatUnits(buy, token.decimals ?? 6)} ${token.symbol ?? "USDC"}`;
