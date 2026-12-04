@@ -4,7 +4,7 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "Invoka",
-  description: "Call any service by its ENS name.",
+  description: "Analyses on demand: your AI agent finds the service, pays per run and brings back a verifiable report.",
 };
 
 export default function RootLayout({

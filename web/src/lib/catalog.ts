@@ -1,0 +1,55 @@
+/**
+ * The kinds of analysis Invoka offers, grouped by family (Lab, Forecast).
+ * A service belongs to a category by its ENS label (for example gcms-profile → Lab · GC-MS).
+ * To add a category: add it here; when its first service is published, give it a `match`.
+ */
+export type CategoryStatus = "live" | "soon";
+
+export interface Category {
+  id: string;
+  group: "Lab" | "Forecast";
+  name: string;
+  /** One line, shown on cards. */
+  summary: string;
+  /** What a report contains. */
+  outputs: string[];
+  status: CategoryStatus;
+  /** Which service labels belong here. */
+  match?: (label: string) => boolean;
+}
+
+export const CATEGORIES: Category[] = [
+  {
+    id: "lab-gcms",
+    group: "Lab",
+    name: "GC-MS",
+    summary: "Profile, identify and compare the compounds in gas chromatography–mass spectrometry runs.",
+    outputs: ["Peak table with retention times and areas", "Compound matches from a public spectral library", "Side-by-side comparison of samples"],
+    status: "live",
+    match: (label) => label.startsWith("gcms-"),
+  },
+  {
+    id: "lab-ld50",
+    group: "Lab",
+    name: "LD50",
+    summary: "Estimate the median lethal dose (LD50, also DL50) from dose–response data.",
+    outputs: ["Fitted dose–response curve", "LD50 with a confidence interval", "Logit or probit model, your choice"],
+    status: "soon",
+  },
+  {
+    id: "forecast",
+    group: "Forecast",
+    name: "Forecast",
+    summary: "Forecast a time series, with uncertainty bands you can plan around.",
+    outputs: ["Forecast for the next periods", "80% and 95% intervals", "Backtest error on your own history"],
+    status: "soon",
+  },
+];
+
+export const categoryLabel = (c: Category) => `${c.group} · ${c.name}`;
+
+/** The category of a service, from its ENS label (null when none matches). */
+export function categoryOf(label: string | undefined | null): Category | null {
+  if (!label) return null;
+  return CATEGORIES.find((c) => c.match?.(label)) ?? null;
+}
