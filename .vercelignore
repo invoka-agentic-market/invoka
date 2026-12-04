@@ -1,0 +1,13 @@
+# Never upload local secrets or local data to Vercel.
+# Settings come from the Vercel project's Environment Variables instead.
+**/.env
+**/.env.*
+!**/.env.example
+api/data/
+**/.venv/
+**/node_modules/
+**/.next/
+**/__pycache__/
+**/.pytest_cache/
+**/*.egg-info/
+ens/
