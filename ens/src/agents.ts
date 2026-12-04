@@ -11,6 +11,8 @@
  *   verify         end-to-end proof: name → records → endpoints → code hash → identity → payment
  */
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import {
   createPublicClient,
   decodeEventLog,
@@ -453,13 +455,25 @@ async function textRecords(name: string, keys: string[]): Promise<Record<string,
   return Object.fromEntries(keys.map((k, i) => [k, values[i]]));
 }
 
-/** The ERC-8004 registration file, built from the name's ENS records. */
-export async function registrationFile(f: Fleet, name: string, agentId: number): Promise<RegistrationFile> {
-  const r = await textRecords(name, ["description", "agent-endpoint[web]", "agent-endpoint[mcp]", "agent-endpoint[a2a]"]);
+/**
+ * The ERC-8004 registration file, built from the name's ENS records. `planned` stands in
+ * for records that are not on chain yet (a dry run of a record change).
+ */
+export async function registrationFile(
+  f: Fleet,
+  name: string,
+  agentId: number,
+  planned: Record<string, string> = {},
+): Promise<RegistrationFile> {
+  const r = {
+    ...(await textRecords(name, ["description", "agent-endpoint[web]", "agent-endpoint[mcp]", "agent-endpoint[a2a]"])),
+    ...planned,
+  };
   const services: RegistrationFile["services"] = [];
   if (r["agent-endpoint[web]"]) services.push({ name: "web", endpoint: r["agent-endpoint[web]"] });
   if (r["agent-endpoint[mcp]"]) services.push({ name: "MCP", endpoint: r["agent-endpoint[mcp]"] });
-  if (r["agent-endpoint[a2a]"]) services.push({ name: "A2A", endpoint: r["agent-endpoint[a2a]"] });
+  // The ERC-8004 A2A entry points at the agent card; ours speaks A2A 1.0 (and 0.3).
+  if (r["agent-endpoint[a2a]"]) services.push({ name: "A2A", endpoint: r["agent-endpoint[a2a]"], version: "1.0" });
   services.push({ name: "ENS", endpoint: name, version: "v1" });
   return {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
@@ -823,5 +837,117 @@ export async function agentRecord(f: Fleet, opts: RunOptions & { service?: strin
     opts,
   );
   console.log(`  agent balance: ${formatEther(balance)} SepoliaETH`);
+}
+
+// ---------------------------------------------------------------- A2A (after the deploy)
+
+/** Files hashed into xyz.invoka.code (api/app/services.py, _CODE_FILES). */
+const CODE_FILES = ["gcms.py", "comparison.py", "mona.py", "services.py"];
+
+/** xyz.invoka.code of the analysis code in this checkout, or null outside a full checkout. */
+export function localCodeHash(dir = "../api/app"): string | null {
+  if (!CODE_FILES.every((file) => existsSync(`${dir}/${file}`))) return null;
+  const digest = createHash("sha256");
+  for (const file of CODE_FILES) {
+    digest.update(file);
+    digest.update(readFileSync(`${dir}/${file}`));
+  }
+  return digest.digest("hex");
+}
+
+/** Why the live site cannot back the A2A records yet (empty when it can). */
+async function a2aLiveProblems(f: Fleet, site: string, cards: Record<string, string>, code: string): Promise<string[]> {
+  const problems: string[] = [];
+  const getJson = async (url: string) => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+  const published = (await getJson(`${site}/ens/records`)) as { services?: { name: string; records: Record<string, string> }[] } | null;
+  for (const name of f.services) {
+    const card = await getJson(cards[name]);
+    if (card?.name !== name || !Array.isArray(card.supportedInterfaces)) problems.push(`${cards[name]} does not serve ${name}'s agent card`);
+    const live = published?.services?.find((s) => s.name === name)?.records;
+    if (live?.[CODE_KEY] !== code) problems.push(`the live site does not run this checkout's code for ${name} (${CODE_KEY})`);
+  }
+  return problems;
+}
+
+/**
+ * After the deploy: publish each service's agent-endpoint[a2a] (its agent card), the new
+ * xyz.invoka.code, and ERC-8004 registration files that list the A2A endpoint. `--send`
+ * refuses until the live site serves the cards and this checkout's code.
+ */
+export async function a2a(f: Fleet, opts: RunOptions): Promise<void> {
+  const ids = loadDeployment(f.parent).erc8004?.agents ?? {};
+  const missing = f.services.filter((n) => ids[n] === undefined);
+  if (missing.length) throw new Error(`Register ${missing.join(", ")} with erc8004 first.`);
+  const code = localCodeHash();
+  if (!code) throw new Error("Run this from ens/ in a full checkout: the code hash comes from ../api/app.");
+  const site = (await readProfile(f.parent, { kind: "text", key: "url" })).replace(/\/+$/, "");
+  const cards = Object.fromEntries(
+    f.services.map((n) => [n, `${site}/services/${labelOf(n)}/.well-known/agent-card.json`]),
+  );
+  const current = await simulate([], signers(f), f.services.flatMap((name) => [
+    { name, read: { kind: "text" as const, key: "agent-endpoint[a2a]" } },
+    { name, read: { kind: "text" as const, key: CODE_KEY } },
+  ]));
+
+  const calls: Hex[] = [];
+  const setText = (name: string, key: string, value: string) =>
+    encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: [dnsEncode(name), key, value] });
+  f.services.forEach((name, i) => {
+    if (current.values[2 * i] !== cards[name]) calls.push(setText(name, "agent-endpoint[a2a]", cards[name]));
+    if (current.values[2 * i + 1] !== code) calls.push(setText(name, CODE_KEY, code));
+  });
+  const steps: Step[] = calls.length
+    ? [{
+        title: `resolver multicall: ${calls.length} records (agent-endpoint[a2a] and ${CODE_KEY} on the services)`,
+        signer: "owner",
+        to: f.resolver,
+        data: encodeFunctionData({ abi: permissionedResolverAbi, functionName: "multicall", args: [calls] }),
+      }]
+    : [];
+  for (const name of f.services) {
+    const uri = toDataUri(await registrationFile(f, name, ids[name], { "agent-endpoint[a2a]": cards[name] }));
+    const onChain = await publicClient.readContract({ address: identityRegistry, abi: identityRegistryAbi, functionName: "tokenURI", args: [BigInt(ids[name])] });
+    if (onChain === uri) continue;
+    steps.push({
+      title: `agent #${ids[name]}: registration file lists ${name}'s A2A agent card`,
+      signer: "owner",
+      to: identityRegistry,
+      data: encodeFunctionData({ abi: identityRegistryAbi, functionName: "setAgentURI", args: [BigInt(ids[name]), uri] }),
+    });
+  }
+
+  const problems = steps.length ? await a2aLiveProblems(f, site, cards, code) : [];
+  if (problems.length) {
+    console.log("\nNot ready to send: deploy first.");
+    for (const p of problems) console.log(`  - ${p}`);
+    if (opts.send) throw new Error("The live site does not serve the A2A cards and this code yet, so nothing was sent.");
+  }
+  await run(
+    f,
+    {
+      title: "A2A: agent cards on ENS and in ERC-8004",
+      steps,
+      reads: [...recordReads(f, ids), ...f.services.flatMap((n) => identityReads(n, ids[n]))],
+      allowed: (c) =>
+        (f.services.includes(c.name) && (c.key === "agent-endpoint[a2a]" || c.key === CODE_KEY)) || c.key.startsWith("erc8004 #"),
+      check: (v) => {
+        const out: string[] = [];
+        for (const n of f.services) {
+          if (v.get(`${n} agent-endpoint[a2a]`) !== cards[n]) out.push(`${n} does not point to its agent card`);
+          if (v.get(`${n} ${CODE_KEY}`) !== code) out.push(`${n} does not publish this checkout's code hash`);
+          if (!v.get(`${n} erc8004 #${ids[n]}`)?.includes("A2A")) out.push(`agent #${ids[n]}'s file does not list A2A`);
+        }
+        return out;
+      },
+    },
+    opts,
+  );
 }
 

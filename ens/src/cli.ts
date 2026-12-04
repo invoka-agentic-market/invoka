@@ -1,5 +1,6 @@
 import type { Hex } from "viem";
-import { agentRecord, delegate, erc8004, loadFleet, snapshot, standards, subnames } from "./agents.js";
+import { a2aCall } from "./a2a.js";
+import { a2a, agentRecord, delegate, erc8004, loadFleet, snapshot, standards, subnames } from "./agents.js";
 import { callService, describeService, findServices, trackRecord } from "./discovery.js";
 import { verify } from "./verify.js";
 import { fetchRecordSet, publish, setupResolver } from "./publish.js";
@@ -22,12 +23,20 @@ ENSv2 agent fleet (Sepolia). Each prints a simulated dry run; add --send to broa
   standards [--send]          ENSIP-25 links, ENSIP-31 payment preference, Base Sepolia addresses
   delegate [--send]           let the buyer agent's key set one record (Enhanced Access Control)
   agent-record [--send] [--tx 0x…] [--service name]   the agent records a purchase with its own key
-  verify [name...]            end-to-end proof: name → records → endpoints → code → identity → payment`;
+  a2a [--send]                after the deploy: agent-endpoint[a2a], code hash and ERC-8004 files with A2A
+  verify [name...]            end-to-end proof: name → records → endpoints → code → identity → payment
+
+A2A client:
+  a2a-call <ens-name> [sample | url... | question] [--card <agent-card-url>]
+                              find the agent card on ENS, then quote or run over A2A (pays with x402)`;
 
 const option = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
+/** Positional arguments, without --flags and their values. */
+const positional = (...flags: string[]) =>
+  args.filter((a, i) => !a.startsWith("--") && !flags.includes(args[i - 1] ?? ""));
 
 async function main() {
   switch (command) {
@@ -64,6 +73,13 @@ async function main() {
         tx: option("--tx") as Hex | undefined,
         service: option("--service"),
       });
+    case "a2a":
+      return a2a(await loadFleet(), { send: args.includes("--send") });
+    case "a2a-call": {
+      const [name, ...rest] = positional("--card");
+      if (!name) throw new Error("a2a-call needs an ENS name");
+      return print(await a2aCall(name, rest, option("--card")));
+    }
     case "verify":
       return verify(await loadFleet(), args.filter((a) => !a.startsWith("--")));
     case "run": {

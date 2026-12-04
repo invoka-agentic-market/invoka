@@ -21,6 +21,7 @@ export const SERVICE_RECORD_KEYS = [
   "agent-context",
   "agent-endpoint[mcp]",
   "agent-endpoint[web]",
+  "agent-endpoint[a2a]",
   SERVICE_KEY,
   CODE_KEY,
   REPORTS_KEY,
