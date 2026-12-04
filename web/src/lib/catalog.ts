@@ -46,7 +46,8 @@ export const CATEGORIES: Category[] = [
   },
 ];
 
-export const categoryLabel = (c: Category) => `${c.group} · ${c.name}`;
+/** "Lab · GC-MS"; just "Forecast" when the family and the category share a name. */
+export const categoryLabel = (c: Category) => (c.group === c.name ? c.name : `${c.group} · ${c.name}`);
 
 /** The category of a service, from its ENS label (null when none matches). */
 export function categoryOf(label: string | undefined | null): Category | null {
