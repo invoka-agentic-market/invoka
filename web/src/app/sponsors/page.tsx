@@ -8,7 +8,7 @@ const decisions = {
   "await-ens": "Waiting for the published ENS records",
   "await-quote": "Waiting for a live funding quote",
   "over-budget": "Quote exceeds the buyer’s budget",
-  propose: "Within budget and ready for a buyer to review",
+  propose: "The testnet quote fits the sample budget",
 };
 const particleStatus = {
   "setup-required": "Governed account setup pending",
@@ -17,34 +17,33 @@ const particleStatus = {
   "receipts-verified": "Allowed request and permission rejection verified",
 };
 
-export default async function LabPurchasing() {
+export default async function SponsorStatus() {
   const { service, quote, particle, decision } = await getSponsorPlan();
   return (
     <main className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-8 sm:py-12">
       <header className="space-y-3">
         <a href="/" className="text-sm text-blue-300 hover:underline">← Invoka</a>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Buy a GC-MS analysis</h1>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Sponsor integration status</h1>
         <p className="max-w-2xl text-sm leading-relaxed text-gray-300">
-          Find a provider by ENS name, price a synthetic sample run, and verify the testnet account that governs payment.
+          Testnet evidence for ENS discovery, Uniswap funding quotes and ParticleCS governance.
         </p>
       </header>
-      <section className="rounded-xl border border-blue-900 bg-blue-950/40 p-5" aria-label="Buyer decision">
-        <div className="text-xs font-semibold uppercase tracking-wide text-blue-300">Buyer decision</div>
+      <section className="rounded-xl border border-blue-900 bg-blue-950/40 p-5" aria-label="Purchasing integration status">
+        <div className="text-xs font-semibold uppercase tracking-wide text-blue-300">Purchasing integration status</div>
         <p className="mt-1 text-lg font-semibold">{decisions[decision]}</p>
       </section>
       <div className="grid gap-4 md:grid-cols-3">
         <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
-          <h2 className="font-semibold">ENS · Discover the provider</h2>
+          <h2 className="font-semibold">ENS · Service discovery</h2>
           <p className="break-all font-mono text-sm text-blue-200">{service?.name ?? "Service unavailable"}</p>
           <p className="text-sm text-gray-300">
             {service?.source === "ens" && service.codeMatches
               ? "The published ENS records and analysis code hash match."
               : "Waiting for the live ENS records to match this deployment."}
           </p>
-          <a className="inline-block text-sm text-blue-300 hover:underline" href="/">Run the free sample</a>
         </section>
         <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
-          <h2 className="font-semibold">Uniswap · Price the job</h2>
+          <h2 className="font-semibold">Uniswap · Funding quote</h2>
           {quote ? (
             <>
               <p className="text-sm text-gray-300">
@@ -61,7 +60,7 @@ export default async function LabPurchasing() {
           ) : <p className="text-sm text-gray-300">A live Base Sepolia quote is temporarily unavailable.</p>}
         </section>
         <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
-          <h2 className="font-semibold">ParticleCS · Govern the payout</h2>
+          <h2 className="font-semibold">ParticleCS · Governance evidence</h2>
           <p className="text-sm text-gray-300">{particle ? particleStatus[particle.status] : "Base Sepolia verification is temporarily unavailable."}</p>
           {particle?.factoryLive && (
             <a href={`${explorer}/address/${particle.factory}`} className="inline-block text-sm text-blue-300 hover:underline">Official Bloxchain factory</a>

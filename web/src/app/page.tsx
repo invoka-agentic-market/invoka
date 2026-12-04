@@ -327,11 +327,6 @@ export default function HomePage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
-            {demoOnly && (
-              <a className="text-sm text-blue-300 hover:underline" href="/sponsors">
-                Explore the lab purchasing demo
-              </a>
-            )}
             {directory && !directory.error && (!demoOnly || hostedAiAvailable || privateAnalysesAvailable) && (
               <WalletBar onSession={setSession} refreshKey={walletRefresh} showFunding={!demoOnly} />
             )}
@@ -355,6 +350,11 @@ export default function HomePage() {
           </>
         )}
         <div id="sample-workspace" hidden={privateAnalysesAvailable && !showSample} className="space-y-6">
+        {demoOnly && (
+          <a className="inline-block text-sm text-blue-300 hover:underline" href="/sponsors">
+            View sponsor integration status
+          </a>
+        )}
         <Stepper steps={steps} />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
