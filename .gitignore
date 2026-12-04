@@ -7,3 +7,6 @@ __pycache__/
 api/data/
 .vercel/
 .vercel
+
+# Claude Code agent worktrees
+.claude/worktrees/

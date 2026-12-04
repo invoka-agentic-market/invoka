@@ -11,3 +11,6 @@ api/data/
 **/.pytest_cache/
 **/*.egg-info/
 ens/
+
+# Claude Code agent worktrees (full copies of this repo)
+.claude/
