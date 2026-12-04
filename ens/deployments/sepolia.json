@@ -105,6 +105,22 @@
       "url": "https://sepolia.etherscan.io/tx/0x89a2f2fe136536ffe00a1c1e4340a16b245b5e4f2e9df18fd487e443b13a1e5f",
       "block": "12267558",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:18:14.438Z",
+      "step": "Enhanced Access Control: the buyer agent edits one record itself: let 0xa888841a5eF670Fe103BD050a6386800daAA8A94 set only \"xyz.invoka.last-purchase\" on this resolver (grantSetterRoles)",
+      "hash": "0x6ec58da05260738c88b6220d51290a3fe958f6510024f8d6b539b256775ff175",
+      "url": "https://sepolia.etherscan.io/tx/0x6ec58da05260738c88b6220d51290a3fe958f6510024f8d6b539b256775ff175",
+      "block": "12267562",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:18:27.814Z",
+      "step": "Enhanced Access Control: the buyer agent edits one record itself: send 0.0005 SepoliaETH to the agent for its own gas",
+      "hash": "0x990f6b57cc3c2678f628bf28d9e98ab16dae0180a8dd10c9fe8c8ee0e452993f",
+      "url": "https://sepolia.etherscan.io/tx/0x990f6b57cc3c2678f628bf28d9e98ab16dae0180a8dd10c9fe8c8ee0e452993f",
+      "block": "12267563",
+      "status": "success"
     }
   ],
   "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",
