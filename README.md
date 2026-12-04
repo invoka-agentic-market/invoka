@@ -100,10 +100,14 @@ ENS names and records live on **Ethereum Sepolia**; payments settle on **Base Se
 | `xyz.invoka.price` | `0.50 USDC` | payment |
 | `xyz.invoka.payment` | `{"protocol":"x402","network":"eip155:84532","chain":84532,"token":"0x036C…CF7e","symbol":"USDC","decimals":6}` | payment |
 | `addr` (ETH address) | the address that receives payments (services) or pays them (the buyer agent) | payment |
+| `payment-preference` (data record) | USDC on Base Sepolia as an ERC-7930 address: `0x0001000003014a3414036cbd…dcf7e` | payment ([ENSIP-31](https://docs.ens.domains/ensip/31), via [ENSIP-24](https://docs.ens.domains/ensip/24) data records) |
+| `addr(2147568180)` | the payee on Base Sepolia (chain 84532) | payment ([ENSIP-11](https://docs.ens.domains/ensip/11)) |
+| `agent-registration[0x0001000003aa36a7148004a818…][11577]` | `1`: this name is ERC-8004 agent #11577 | identity ([ENSIP-25](https://docs.ens.domains/ensip/25)) |
+| `xyz.invoka.last-purchase` | the buyer agent's latest paid run, written by the agent's own key | track record (Enhanced Access Control) |
 
-The parent name holds `description`, `url`, `agent-endpoint[mcp]` and `xyz.invoka.services` (the list of services).
+The parent name holds `description`, `url`, `agent-endpoint[mcp]`, `xyz.invoka.services` (the list of services) and `xyz.invoka.agents` (the buyer agent).
 
-All records are written on the parent's **Permissioned Resolver** (ENSv2). That resolver can hold records for subnames that are not registered as tokens, so adding a service needs no registration, only records.
+All records are written on the parent's **Permissioned Resolver** (ENSv2). Each agent is also a registered ENSv2 name in the parent's own subname registry, owned by the wallet it resolves to (see [ENSv2 agents: proof for judges](#ensv2-agents-proof-for-judges)).
 
 ## Live on Sepolia
 
@@ -113,15 +117,64 @@ The services are published on the test name **`labagents.eth`** while `invoka.et
 | --- | --- |
 | Parent name | [`labagents.eth`](https://sepolia.app.ens.domains/labagents.eth) |
 | Services | `gcms-profile.labagents.eth`, `gcms-identify.labagents.eth`, `gcms-compare.labagents.eth` |
+| Buyer agent | `concierge.labagents.eth` |
+| Subname registry (ENSv2 UserRegistry) | [`0x4e4Df6f64e5127E068008644B60a867c259cAE6c`](https://sepolia.etherscan.io/address/0x4e4Df6f64e5127E068008644B60a867c259cAE6c) |
 | Resolver (ENSv2 Permissioned Resolver) | [`0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A`](https://sepolia.etherscan.io/address/0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A) (its transactions are the record writes) |
 
-Checked on December 3, 2026:
+On December 4, 2026 (UTC), `pnpm --dir ens verify` passed every check:
 
-- The three subnames resolve through the ENS Universal Resolver with all their records, although only the parent name is registered. Records-only subnames work in ENSv2.
-- `describe` reads the track record from the `xyz.invoka.reports` URL and confirms the running code matches the hash on ENS.
-- A second `publish-records --dry-run` finds 0 records to write.
+- The four agent names are registered in the parent's subname registry and resolve through the ENS Universal Resolver from their own entry, with every record unchanged.
+- The records on chain match what the live site publishes at `https://invoka-iota.vercel.app/ens/records`, and the MCP and web endpoints answer.
+- `xyz.invoka.code` matches the analysis code in this repository.
 
-The existing records point to `http://localhost:8000`. The [ENS handoff](docs/deployment.md#ens-handoff) covers the owner-signed update for the public profile demo.
+## ENSv2 agents: proof for judges
+
+Every agent is a real ENSv2 name with an on-chain ERC-8004 identity, ENSIP-31 payment preferences, and one record that the agent writes with its own key. To check all of it from the chain and the live site:
+
+```bash
+cd ens && pnpm install
+ENS_PARENT_NAME=labagents.eth pnpm verify   # name → registry → records → endpoints → code hash → ERC-8004 → payment
+ENS_PARENT_NAME=labagents.eth pnpm snapshot # every record, and where each name resolves from
+```
+
+| Name | Role | Name owner | ERC-8004 agent | Paid in |
+| --- | --- | --- | --- | --- |
+| `gcms-profile.labagents.eth` | service, 0.50 USDC | payee `0x3bcb…3535` | #11577 | USDC on Base Sepolia (x402) |
+| `gcms-identify.labagents.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11578 | USDC on Base Sepolia (x402) |
+| `gcms-compare.labagents.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11579 | USDC on Base Sepolia (x402) |
+| `concierge.labagents.eth` | buyer agent | the agent's wallet `0xa888…8A94` | #11580 (agent wallet signed by itself) | pays the services |
+
+What each piece shows:
+
+- **ENSv2 subnames.** `labagents.eth` points to its own [UserRegistry](https://sepolia.etherscan.io/address/0x4e4Df6f64e5127E068008644B60a867c259cAE6c) (deployed through the ENSv2 VerifiableFactory). Each agent is registered there, owned by the wallet it resolves to, with the same resolver as before. The parent keeps all registry roles.
+- **ERC-8004 identity, linked both ways ([ENSIP-25](https://docs.ens.domains/ensip/25)).** Each agent is registered in the ERC-8004 [Identity Registry](https://sepolia.etherscan.io/address/0x8004A818BFB912233c491871b3d84c89A494BD9e). Its registration file is stored on chain as a `data:` URI and lists the ENS name as a service. Each ENS name carries `agent-registration[<registry>][<id>] = 1`. The buyer agent's ERC-8004 wallet is its paying wallet, set with its own EIP-712 signature.
+- **Payment preferences ([ENSIP-31](https://docs.ens.domains/ensip/31)).** Each service has a `payment-preference` data record for USDC on Base Sepolia and its Base Sepolia address (ENSIP-11). They agree with `xyz.invoka.payment`, which the x402 flow uses. `pnpm describe <name>` and the ENS MCP server return both, parsed.
+- **Enhanced Access Control.** The owner granted the buyer agent's address the right to set only `xyz.invoka.last-purchase` (`grantSetterRoles`). The agent then wrote its last purchase with its own key, once from the CLI and once from the web app's `recordPurchaseOnEns`. `pnpm delegate` simulates the agent trying to change a price or a description: both revert with `EACUnauthorizedAccountRoles`. `verify` checks that the recorded purchase is a real USDC transfer on Base Sepolia, at the price and payee on ENS.
+- **Dry run first.** Each step is a command (`subnames`, `erc8004`, `standards`, `delegate`, `agent-record`) that simulates its transactions against Sepolia (`eth_simulateV1`), shows every record before and after, and only broadcasts with `--send`. Re-running any of them now finds nothing to send.
+
+All transactions (also in [ens/deployments/sepolia.json](ens/deployments/sepolia.json)):
+
+| # | Step | Transaction |
+| --- | --- | --- |
+| 1 | Deploy the subname registry `0x4e4D…AE6c` (owner gets all roles) | [0x6d91085c…](https://sepolia.etherscan.io/tx/0x6d91085ce0a9d8606457efea7f3d31147ff573ba258a163d0f4d9f60281e3a5c) |
+| 2 | Register `gcms-profile.labagents.eth` | [0x7c42e7c6…](https://sepolia.etherscan.io/tx/0x7c42e7c6baa2e9da4b03af8461260ae2172af0b2e0b4dc0d6b24f36f7feb9c09) |
+| 3 | Register `gcms-identify.labagents.eth` | [0x5fd6073a…](https://sepolia.etherscan.io/tx/0x5fd6073aa154bcefe4329daf70f28171f77ebe524df863c7c07fe8a861bc965e) |
+| 4 | Register `gcms-compare.labagents.eth` | [0x5bc48b93…](https://sepolia.etherscan.io/tx/0x5bc48b93cc171f47838811387156d58f43c8b071a2275252be97652a55338e46) |
+| 5 | Register `concierge.labagents.eth`, owned by the agent's wallet | [0x41ebd210…](https://sepolia.etherscan.io/tx/0x41ebd210a60bce3f54bd8225dc32b678e36a854fba44312fed4de98ca53bbe26) |
+| 6 | Set the registry's parent to `labagents.eth` | [0x2c7adbaa…](https://sepolia.etherscan.io/tx/0x2c7adbaa54333156e752d46bbdbb732c4c41fb0cef78c1f7ff8bf86aa832c799) |
+| 7 | Point `labagents.eth` at the subname registry | [0x39e2f276…](https://sepolia.etherscan.io/tx/0x39e2f2762b6695e958466700a2a74cbf46e9a6c1f9591cb3ade0347a6688542d) |
+| 8 | ERC-8004: `gcms-profile` is agent #11577 | [0xb0649077…](https://sepolia.etherscan.io/tx/0xb0649077e4cf68357b0dc4f578e4339bb531e0d15d43a71468fab2dd00d03d1d) |
+| 9 | ERC-8004: `gcms-identify` is agent #11578 | [0x9d35885f…](https://sepolia.etherscan.io/tx/0x9d35885f705b837808325595fb9f108b7d35442983649cd255755ec870ef8457) |
+| 10 | ERC-8004: `gcms-compare` is agent #11579 | [0xde5fd6c7…](https://sepolia.etherscan.io/tx/0xde5fd6c75b75893dd5e341a378bb6e3f78e15650a63a638ba5b9b3cbadd20474) |
+| 11 | ERC-8004: `concierge` is agent #11580 | [0x497a084e…](https://sepolia.etherscan.io/tx/0x497a084e9d48e53a5b443149c55149abaee454ea77fa52edca5b88373b0625a6) |
+| 12 | ERC-8004: agent #11580's wallet is `0xa888…8A94`, signed by that wallet | [0x798794f4…](https://sepolia.etherscan.io/tx/0x798794f457e299feeb5fda95289dfbf16faa5e794e890989ab31381776dd2e9d) |
+| 13 | 10 new records: ENSIP-25 links, ENSIP-31 preferences, Base Sepolia addresses | [0x89a2f2fe…](https://sepolia.etherscan.io/tx/0x89a2f2fe136536ffe00a1c1e4340a16b245b5e4f2e9df18fd487e443b13a1e5f) |
+| 14 | Let the agent's key set only `xyz.invoka.last-purchase` | [0x6ec58da0…](https://sepolia.etherscan.io/tx/0x6ec58da05260738c88b6220d51290a3fe958f6510024f8d6b539b256775ff175) |
+| 15 | 0.0005 SepoliaETH to the agent for its own gas | [0x990f6b57…](https://sepolia.etherscan.io/tx/0x990f6b57cc3c2678f628bf28d9e98ab16dae0180a8dd10c9fe8c8ee0e452993f) |
+| 16 | The agent records its `gcms-compare` purchase (CLI, agent's key) | [0x407a100e…](https://sepolia.etherscan.io/tx/0x407a100ef81abbd2e1a0c4c915f1419ac31b36d71b13d18a853c4d89029cf5f4) |
+| 17 | The agent records its `gcms-identify` purchase (web app helper, agent's key) | [0x28403d0c…](https://sepolia.etherscan.io/tx/0x28403d0c395601ab6638821fc6b3c9410497a6ea9788230f6a8e83eda94fe69f) |
+
+The payments behind 16 and 17 are x402 USDC transfers on Base Sepolia: [gcms-compare](https://sepolia.basescan.org/tx/0xe6929649383d8ec102bc196d967dd68343ae33c37adbc8b42c0cc411ef2d2e44) and [gcms-identify](https://sepolia.basescan.org/tx/0x273a874c8e3c315464dfb199ce9a1d778114c224657b828bfaf13cd8cdfb205c). Details, limits and the after-deploy steps are in [docs/ens-agents.md](docs/ens-agents.md).
 
 ## Repository layout
 

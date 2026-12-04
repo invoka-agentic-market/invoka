@@ -15,6 +15,15 @@ import {
   defaultParent,
   publicClient,
 } from "./config.js";
+import { loadDeployment } from "./plan.js";
+import {
+  AGENT_REGISTRY,
+  PAYMENT_PREFERENCE_KEY,
+  agentRegistrationKey,
+  evmCoinType,
+  parseInteropList,
+  readProfile,
+} from "./v2.js";
 
 export type Records = Record<string, string | null>;
 
@@ -29,6 +38,32 @@ export interface ServiceInfo {
   price: string | null;
   /** Parsed `xyz.invoka.payment` record: x402 network and token. */
   payment: { protocol?: string; network?: string; token?: string; decimals?: number } | null;
+  /** ENSIP-31 payment preference: accepted assets by chain, with the ENSIP-11 address paid there. */
+  paymentPreference: { network: string; asset: string | null; payTo: string | null }[] | null;
+  /** ERC-8004 identity, when the name carries the ENSIP-25 link to it. */
+  identity: { agentId: number; registry: string } | null;
+}
+
+/** ENSIP-31 entries of a name, each with the name's address on that chain (ENSIP-11). */
+export async function readPaymentPreference(name: string): Promise<ServiceInfo["paymentPreference"]> {
+  const raw = await readProfile(name, { kind: "data", key: PAYMENT_PREFERENCE_KEY });
+  const entries = raw ? parseInteropList(raw as `0x${string}`) : null;
+  if (!entries) return null;
+  return Promise.all(
+    entries.map(async (e) => ({
+      network: `eip155:${e.chainId}`,
+      asset: e.address,
+      payTo: (await readProfile(name, { kind: "addr", coinType: evmCoinType(e.chainId) })) || null,
+    })),
+  );
+}
+
+/** The ERC-8004 id registered for the name (ens/deployments), if ENS confirms it (ENSIP-25). */
+export async function readIdentity(name: string): Promise<ServiceInfo["identity"]> {
+  const agentId = loadDeployment(defaultParent).erc8004?.agents[name];
+  if (agentId === undefined) return null;
+  const linked = await readProfile(name, { kind: "text", key: agentRegistrationKey(agentId) });
+  return linked === "1" ? { agentId, registry: AGENT_REGISTRY } : null;
 }
 
 export interface TrackRecord {
@@ -72,9 +107,11 @@ export async function readAddress(name: string): Promise<string | null> {
 }
 
 export async function describeService(name: string): Promise<ServiceInfo> {
-  const [records, address] = await Promise.all([
+  const [records, address, paymentPreference, identity] = await Promise.all([
     readRecords(name, SERVICE_RECORD_KEYS),
     readAddress(name),
+    readPaymentPreference(name),
+    readIdentity(name),
   ]);
   let service: ServiceInfo["service"] = null;
   try {
@@ -88,7 +125,7 @@ export async function describeService(name: string): Promise<ServiceInfo> {
   } catch {
     payment = null;
   }
-  return { name, records, service, address, price: records[PRICE_KEY] ?? null, payment };
+  return { name, records, service, address, price: records[PRICE_KEY] ?? null, payment, paymentPreference, identity };
 }
 
 /** All services under a parent name, optionally filtered by a free-text query. */

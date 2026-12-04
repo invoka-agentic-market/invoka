@@ -3,9 +3,10 @@
  * hard-coded URL. Before the records are published, it falls back to the
  * records the API *would* publish (GET /ens/records) and marks them "not on ENS".
  */
-import { createPublicClient, http } from "viem";
+import { createPublicClient, createWalletClient, http, parseAbi, toHex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { mainnet, sepolia } from "viem/chains";
-import { normalize } from "viem/ens";
+import { normalize, packetToBytes } from "viem/ens";
 
 export const RECORD_PREFIX = "xyz.invoka";
 const SERVICES_KEY = `${RECORD_PREFIX}.services`;
@@ -198,4 +199,62 @@ export async function listServices(): Promise<{
     }),
   );
   return { parent: parentName, chain: ensChain.name, source, demoOnly, services };
+}
+
+/**
+ * The one text record the buyer agent writes on its own name. The ENS owner granted only
+ * this key to the agent's address on the resolver (Enhanced Access Control), so the
+ * resolver rejects any other write from the agent's key.
+ */
+export const LAST_PURCHASE_KEY = `${RECORD_PREFIX}.last-purchase`;
+
+const setTextAbi = parseAbi(["function setText(bytes name, string key, string value)"]);
+
+export interface Purchase {
+  /** ENS name of the service that was paid. */
+  service: string;
+  /** e.g. "0.50 USDC", as in the service's price record. */
+  amount: string;
+  /** x402 settlement transaction. */
+  tx: `0x${string}`;
+  /** CAIP-2 network of the payment. */
+  network?: string;
+}
+
+/**
+ * After a settled x402 payment, the buyer agent writes it to its own ENS name, signed with
+ * its own key (AGENT_PRIVATE_KEY; it needs a little Sepolia ETH for gas). Off unless
+ * AGENT_ENS_UPDATES=1. Never throws, so a failed record write cannot fail a paid run.
+ * Returns the Sepolia transaction hash, or null when skipped or failed.
+ */
+export async function recordPurchaseOnEns(purchase: Purchase): Promise<`0x${string}` | null> {
+  if (process.env.AGENT_ENS_UPDATES !== "1") return null;
+  const rawKey = (process.env.AGENT_PRIVATE_KEY || "").trim();
+  if (!rawKey) return null;
+  try {
+    const account = privateKeyToAccount((rawKey.startsWith("0x") ? rawKey : `0x${rawKey}`) as `0x${string}`);
+    const name = normalize(`${process.env.AGENT_LABEL || "concierge"}.${parentName}`);
+    const resolver = await ensClient.getEnsResolver({ name });
+    const wallet = createWalletClient({
+      account,
+      chain: ensChain,
+      transport: http(process.env.RPC_URL || undefined, { timeout: 10_000, retryCount: 0 }),
+    });
+    const value = JSON.stringify({
+      service: purchase.service,
+      amount: purchase.amount,
+      network: purchase.network ?? "eip155:84532",
+      tx: purchase.tx,
+      at: new Date().toISOString(),
+    });
+    return await wallet.writeContract({
+      address: resolver,
+      abi: setTextAbi,
+      functionName: "setText",
+      args: [toHex(packetToBytes(name)), LAST_PURCHASE_KEY, value],
+    });
+  } catch (err) {
+    console.warn("ENS purchase record not written:", err instanceof Error ? err.message.split("\n")[0] : err);
+    return null;
+  }
 }
