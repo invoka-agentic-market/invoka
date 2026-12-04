@@ -129,6 +129,14 @@
       "url": "https://sepolia.etherscan.io/tx/0x407a100ef81abbd2e1a0c4c915f1419ac31b36d71b13d18a853c4d89029cf5f4",
       "block": "12267566",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:27:00.000Z",
+      "step": "web/src/lib/ens.ts recordPurchaseOnEns: the buyer agent records its gcms-identify purchase with its own key",
+      "hash": "0x28403d0c395601ab6638821fc6b3c9410497a6ea9788230f6a8e83eda94fe69f",
+      "url": "https://sepolia.etherscan.io/tx/0x28403d0c395601ab6638821fc6b3c9410497a6ea9788230f6a8e83eda94fe69f",
+      "block": "12267585",
+      "status": "success"
     }
   ],
   "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",
