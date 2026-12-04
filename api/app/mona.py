@@ -1,4 +1,4 @@
-"""Asynchronous MassBank of North America (MoNA) similarity search client."""
+"""MoNA online similarity search: optional fallback (MONA_ONLINE=1) for app/library.py."""
 
 from __future__ import annotations
 
@@ -36,6 +36,29 @@ def _extract_compound_name(hit: dict[str, Any]) -> str:
     if not names:
         return "Unknown"
     return str(names[0].get("name") or "Unknown")
+
+
+def _score(hit: dict[str, Any]) -> float | None:
+    try:
+        return float(hit.get("score"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _compound_fields(hit: dict[str, Any]) -> dict[str, Any]:
+    """InChIKey, formula, exact mass and record id of a MoNA hit (None when missing)."""
+    compound = (hit.get("compound") or [{}])[0] or {}
+    meta = {str(m.get("name") or "").lower(): m.get("value") for m in compound.get("metaData") or []}
+    try:
+        mass = float(meta.get("total exact mass")) if meta.get("total exact mass") is not None else None
+    except (TypeError, ValueError):
+        mass = None
+    return {
+        "inchikey": compound.get("inchiKey") or meta.get("inchikey") or None,
+        "formula": meta.get("molecular formula") or None,
+        "exact_mass": mass,
+        "library_id": hit.get("id") or None,
+    }
 
 
 async def identify_single_peak(
@@ -77,11 +100,26 @@ async def identify_single_peak(
 
         best_hit = api_results[0]
         hit_obj = best_hit.get("hit") or {}
+        score = _score(best_hit)
         return {
             "peak_number": peak_data["peak_number"],
             "match_name": _extract_compound_name(hit_obj),
             "similarity_score": best_hit.get("score"),
+            "match_score": int(round(score * 1000)) if score is not None else 0,
+            "reverse_score": None,
+            **_compound_fields(hit_obj),
+            "library_source": "MoNA online similarity search",
             "library_spectrum": _parse_library_spectrum(hit_obj.get("spectrum")),
+            "alternatives": [
+                {
+                    "match_name": _extract_compound_name(alt.get("hit") or {}),
+                    "match_score": int(round((_score(alt) or 0.0) * 1000)),
+                    "inchikey": _compound_fields(alt.get("hit") or {})["inchikey"],
+                    "formula": _compound_fields(alt.get("hit") or {})["formula"],
+                }
+                for alt in api_results[1:5]
+                if isinstance(alt, dict)
+            ],
         }
     except Exception as exc:
         logger.warning(

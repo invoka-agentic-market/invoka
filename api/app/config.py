@@ -35,6 +35,11 @@ class Settings:
     mona_max_peaks: int = 50
     mona_concurrency: int = 5
     mona_timeout_seconds: float = 10.0
+    # Local spectral library search (app/library.py). Hits below this NIST-style match
+    # score (0-1000) are not reported. MONA_ONLINE=1 also asks MoNA's online search for
+    # peaks the local library could not identify (off by default: MoNA can be slow or down).
+    library_min_score: int = 700
+    mona_online: bool = False
     default_noise_threshold_percent: float = 2.5
     # x402 payments. Enabled when payee_address is set; otherwise runs are free.
     # ENS lives on Ethereum Sepolia; payments settle on Base Sepolia through the
@@ -115,6 +120,8 @@ def get_settings() -> Settings:
         mona_max_peaks=int(os.getenv("MONA_MAX_PEAKS", "50")),
         mona_concurrency=int(os.getenv("MONA_CONCURRENCY", "5")),
         mona_timeout_seconds=float(os.getenv("MONA_TIMEOUT_SECONDS", "10.0")),
+        library_min_score=int(os.getenv("LIBRARY_MIN_SCORE", "700")),
+        mona_online=os.getenv("MONA_ONLINE", "").strip().lower() in ("1", "true", "yes"),
         default_noise_threshold_percent=float(
             os.getenv("DEFAULT_NOISE_THRESHOLD_PERCENT", "2.5")
         ),

@@ -29,7 +29,7 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["fixtures/*.mzML.gz"]
+app = ["fixtures/*.mzML.gz", "spectral_library/*.npz", "spectral_library/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
