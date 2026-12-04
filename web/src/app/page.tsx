@@ -1,9 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { parseUnits } from "viem";
-import { sepolia } from "wagmi/chains";
-import { useConnection, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { useConnection } from "wagmi";
 import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
@@ -18,7 +16,6 @@ import {
   short,
   type StepState,
 } from "@/components/ui";
-import { erc20Abi } from "@/lib/wagmi";
 import type { GcmsApiResponse } from "@/types/gcms";
 
 interface ServiceEntry {
@@ -55,7 +52,26 @@ interface Report {
   inputs: { name: string; sha256: string; bytes: number }[];
   result_sha256: string;
   result_url: string;
-  payment: { tx: string; from: string; amount: string; symbol: string } | null;
+  payment: { tx: string; from: string; amount: string; symbol: string; network?: string; protocol?: string } | null;
+  user?: string | null;
+  params?: { goal?: string };
+}
+
+interface AgentInfo {
+  enabled: boolean;
+  name: string;
+  address?: string;
+  nameVerified?: boolean;
+  balance?: string | null;
+  symbol?: string;
+  network?: string;
+  maxPerRun?: string;
+}
+
+interface RunStep {
+  title: string;
+  detail: string;
+  link?: string;
 }
 
 interface AiReport {
@@ -64,11 +80,12 @@ interface AiReport {
   sha256: string;
 }
 
-type Phase = "idle" | "paying" | "confirming" | "running" | "done" | "error";
+type Phase = "idle" | "running" | "done" | "error";
 type AiPhase = "idle" | "writing" | "done" | "error";
 type Tab = "ai" | "data" | "receipt";
 
-const etherscanTx = (tx: string) => `https://sepolia.etherscan.io/tx/${tx}`;
+const explorerTx = (tx: string, network?: string) =>
+  network === "eip155:84532" ? `https://sepolia.basescan.org/tx/${tx}` : `https://sepolia.etherscan.io/tx/${tx}`;
 const fileRule = (min: number, max: number) => (min === max ? `${min} file` : `${min}–${max} files`);
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 
@@ -86,7 +103,7 @@ export default function HomePage() {
 
   // Run state
   const [phase, setPhase] = useState<Phase>("idle");
-  const [paymentTx, setPaymentTx] = useState<string | null>(null);
+  const [runSteps, setRunSteps] = useState<RunStep[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [result, setResult] = useState<GcmsApiResponse | null>(null);
@@ -95,19 +112,16 @@ export default function HomePage() {
   const [aiReport, setAiReport] = useState<AiReport | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("ai");
-  // A payment that was made but not used (the run failed): reuse it on retry.
-  const [unusedPayment, setUnusedPayment] = useState<{ service: string; tx: string } | null>(null);
+  // The buyer agent that pays services with x402, and the user's past runs.
+  const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
+  const [history, setHistory] = useState<Report[] | null>(null);
 
   // Set when the agent picked the service (shown on the card).
   const [agentPick, setAgentPick] = useState<string | null>(null);
 
   // Wallet
   const [session, setSession] = useState<Session | null>(null);
-  const [walletRefresh, setWalletRefresh] = useState(0);
-  const { address, chainId } = useConnection();
-  const { writeContractAsync } = useWriteContract();
-  const { switchChainAsync } = useSwitchChain();
-  const publicClient = usePublicClient({ chainId: sepolia.id });
+  const { address } = useConnection();
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const loadServices = useCallback(async () => {
@@ -124,9 +138,27 @@ export default function HomePage() {
     }
   }, []);
 
+  const loadAgent = useCallback(async () => {
+    try {
+      setAgentInfo((await (await fetch("/api/agent-info", { cache: "no-store" })).json()) as AgentInfo);
+    } catch {
+      setAgentInfo(null);
+    }
+  }, []);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      const res = await fetch("/api/my-reports", { cache: "no-store" });
+      setHistory(res.ok ? ((await res.json()).reports as Report[]) : null);
+    } catch {
+      setHistory(null);
+    }
+  }, []);
+
   useEffect(() => {
     void loadServices();
-  }, [loadServices]);
+    void loadAgent();
+  }, [loadServices, loadAgent]);
 
   const service = useMemo(
     () => directory?.services.find((s) => s.name === selected) ?? null,
@@ -137,8 +169,13 @@ export default function HomePage() {
   const fileCountOk = files.length >= minFiles && files.length <= maxFiles;
   const isPaid = Boolean(service?.price && service?.payment);
   const signedIn = Boolean(session && address && session.address === address.toLowerCase());
-  const busy = phase === "paying" || phase === "confirming" || phase === "running";
-  const alreadyPaid = Boolean(service && unusedPayment?.service === service.name);
+  const busy = phase === "running";
+  const agentReady = !isPaid || Boolean(agentInfo?.enabled);
+
+  useEffect(() => {
+    if (signedIn) void loadHistory();
+    else setHistory(null);
+  }, [signedIn, loadHistory]);
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
@@ -153,7 +190,7 @@ export default function HomePage() {
 
   const resetRun = () => {
     setPhase("idle");
-    setPaymentTx(null);
+    setRunSteps([]);
     setError(null);
     setReport(null);
     setResult(null);
@@ -181,28 +218,6 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  /** Send the price from the wallet to the service's ENS address. Returns the tx hash. */
-  const pay = async (s: ServiceEntry): Promise<string> => {
-    if (unusedPayment?.service === s.name) return unusedPayment.tx;
-    if (!s.payment || !s.price || !s.address) throw new Error(`${s.name} has no price or address on ENS.`);
-    if (s.payeeMismatch) throw new Error("The service's payee differs from its ENS address, so Invoka will not pay it.");
-    if (chainId !== sepolia.id) await switchChainAsync({ chainId: sepolia.id });
-    setPhase("paying");
-    const hash = await writeContractAsync({
-      address: s.payment.token,
-      abi: erc20Abi,
-      functionName: "transfer",
-      args: [s.address as `0x${string}`, parseUnits(s.price.split(" ")[0], s.payment.decimals)],
-      chainId: sepolia.id,
-    });
-    setPaymentTx(hash);
-    setPhase("confirming");
-    await publicClient?.waitForTransactionReceipt({ hash });
-    setUnusedPayment({ service: s.name, tx: hash });
-    setWalletRefresh((n) => n + 1);
-    return hash;
-  };
-
   /** Ask for the AI-written report of a finished run. */
   const writeAiReport = async (reportId: string) => {
     setAiPhase("writing");
@@ -220,15 +235,12 @@ export default function HomePage() {
   };
 
   const handleRun = async () => {
-    if (!service || !signedIn || !fileCountOk || busy) return;
+    if (!service || !signedIn || !fileCountOk || busy || !agentReady) return;
     resetRun();
     const started = performance.now();
     try {
-      const tx = isPaid ? await pay(service) : null;
-      setPaymentTx(tx);
       setPhase("running");
       const form = new FormData();
-      if (tx) form.append("payment_tx", tx);
       if (goal.trim()) form.append("goal", goal.trim());
       for (const file of files) form.append("files", file);
       const noise = Number.parseFloat(noiseThreshold);
@@ -236,14 +248,16 @@ export default function HomePage() {
 
       const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, { method: "POST", body: form });
       const data = await res.json();
+      setRunSteps((data.steps as RunStep[]) ?? []);
       if (!res.ok) throw new Error(data.detail || data.error || `Request failed (${res.status})`);
-      setUnusedPayment(null);
       setReport(data.report as Report);
       setResult(data.result as GcmsApiResponse);
       setElapsedMs(Math.round(performance.now() - started));
       setPhase("done");
       setTab("ai");
       void loadServices();
+      void loadAgent();
+      void loadHistory();
       void writeAiReport((data.report as Report).id);
       setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
     } catch (err) {
@@ -260,13 +274,14 @@ export default function HomePage() {
     { label: "Report", done: aiPhase === "done" },
   ];
 
+  const payStep = runSteps.find((st) => st.title.startsWith("Payment settled"));
   const paymentState: StepState = !isPaid
     ? "skipped"
-    : paymentTx && phase !== "paying" && phase !== "confirming"
+    : payStep
       ? "done"
-      : phase === "paying" || phase === "confirming"
+      : phase === "running"
         ? "active"
-        : phase === "error" && !paymentTx
+        : phase === "error"
           ? "error"
           : "todo";
   const analysisState: StepState =
@@ -275,22 +290,43 @@ export default function HomePage() {
     aiPhase === "writing" ? "active" : aiPhase === "done" ? "done" : aiPhase === "error" ? "error" : "todo";
 
   const buttonLabel = busy
-    ? phase === "paying"
-      ? "Confirm in your wallet…"
-      : phase === "confirming"
-        ? "Confirming payment…"
-        : "Running analysis…"
+    ? isPaid
+      ? "Agent is paying and running…"
+      : "Running analysis…"
     : !signedIn
       ? "Sign in to continue"
       : !service
         ? "Choose a service"
         : !fileCountOk
           ? `Add ${fileRule(minFiles, maxFiles)}`
-          : isPaid
-            ? alreadyPaid
-              ? "Retry (already paid)"
-              : `Pay ${service.price} & run`
-            : "Run analysis";
+          : !agentReady
+            ? "Buyer agent not configured"
+            : isPaid
+              ? `Run · agent pays ${service.price}`
+              : "Run analysis";
+
+  /** Open one of the user's past analyses. */
+  const openPast = async (id: string) => {
+    resetRun();
+    try {
+      const res = await fetch(`/api/my-reports?id=${id}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Could not load ${id}`);
+      setReport(data.report as Report);
+      setResult(data.result as GcmsApiResponse);
+      setGoal(data.report?.params?.goal ?? "");
+      setPhase("done");
+      setTab("ai");
+      if (data.ai) {
+        setAiReport(data.ai as AiReport);
+        setAiPhase("done");
+      }
+      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+    } catch (err) {
+      setError(friendlyError(err));
+      setPhase("error");
+    }
+  };
 
   return (
     <div className="min-h-screen">
@@ -306,7 +342,7 @@ export default function HomePage() {
               <div className="text-[11px] text-gray-400 leading-tight">Call any service by its ENS name</div>
             </div>
           </div>
-          <WalletBar onSession={setSession} refreshKey={walletRefresh} />
+          <WalletBar onSession={setSession} />
         </div>
       </header>
 
@@ -556,6 +592,38 @@ export default function HomePage() {
 
           {/* Right: order summary */}
           <aside className="lg:sticky lg:top-20 space-y-4">
+            {/* The buyer agent that pays services */}
+            <Card className="p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">Your buyer agent</h2>
+                {agentInfo?.enabled ? (
+                  <Pill tone={agentInfo.nameVerified ? "good" : "warn"}>
+                    {agentInfo.nameVerified ? "name verified on ENS" : "name not on ENS yet"}
+                  </Pill>
+                ) : (
+                  <Pill tone="bad">not configured</Pill>
+                )}
+              </div>
+              <div className="font-mono text-xs text-emerald-300 break-all">{agentInfo?.name ?? "—"}</div>
+              {agentInfo?.enabled ? (
+                <dl className="grid grid-cols-2 gap-y-1 text-xs">
+                  <dt className="text-gray-500">Balance</dt>
+                  <dd className="text-right text-gray-200">
+                    {agentInfo.balance ?? "…"} {agentInfo.symbol} <span className="text-gray-500">({agentInfo.network})</span>
+                  </dd>
+                  <dt className="text-gray-500">Limit per run</dt>
+                  <dd className="text-right text-gray-200">{agentInfo.maxPerRun} USDC</dd>
+                  <dt className="text-gray-500">Address</dt>
+                  <dd className="text-right font-mono text-gray-400">{short(agentInfo.address)}</dd>
+                </dl>
+              ) : (
+                <p className="text-xs text-gray-400">Set AGENT_PRIVATE_KEY in web/.env to let the agent pay services.</p>
+              )}
+              <p className="text-[11px] text-gray-500">
+                Pays services with x402 after checking their ENS records. It never pays more than its limit.
+              </p>
+            </Card>
+
             <Card className="p-5 space-y-4">
               <h2 className="text-base font-semibold text-white">Summary</h2>
               <dl className="space-y-2 text-sm">
@@ -567,6 +635,12 @@ export default function HomePage() {
                   <dt className="text-gray-400">Files</dt>
                   <dd className={fileCountOk ? "text-gray-100" : "text-amber-300"}>
                     {files.length} / {fileRule(minFiles, maxFiles)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-gray-400">Paid by</dt>
+                  <dd className="text-right font-mono text-[11px] text-emerald-300 break-all">
+                    {isPaid ? agentInfo?.name ?? "—" : "—"}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
@@ -582,7 +656,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleRun}
-                disabled={busy || !signedIn || !service || !fileCountOk || service.payeeMismatch}
+                disabled={busy || !signedIn || !service || !fileCountOk || !agentReady || service.payeeMismatch}
                 className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2"
               >
                 {busy && <Spinner />} {buttonLabel}
@@ -596,8 +670,8 @@ export default function HomePage() {
               )}
               {isPaid && signedIn && phase === "idle" && (
                 <p className="text-xs text-gray-500">
-                  Your wallet sends {service?.price} on Sepolia to the address on this ENS name. The service checks the
-                  payment before it runs.
+                  Your agent pays {service?.price} with x402 to the address on this ENS name, after checking the price,
+                  token and chain against the name&apos;s records. No wallet pop-up; nothing is charged if the run fails.
                 </p>
               )}
 
@@ -606,18 +680,16 @@ export default function HomePage() {
                   <Timeline
                     items={[
                       {
-                        title: isPaid ? "Payment" : "Payment (free service)",
+                        title: isPaid ? "Agent pays with x402" : "Payment (free service)",
                         state: paymentState,
                         detail:
-                          phase === "paying"
-                            ? "Confirm the transfer in your wallet."
-                            : phase === "confirming"
-                              ? "Waiting for Sepolia to confirm…"
-                              : paymentTx ? (
-                                  <a className="text-blue-400 hover:text-blue-300" href={etherscanTx(paymentTx)} target="_blank" rel="noreferrer">
-                                    {short(paymentTx)} ↗
-                                  </a>
-                                ) : undefined,
+                          phase === "running" && isPaid
+                            ? `${agentInfo?.name ?? "The agent"} reads ENS, signs the payment, the service verifies it…`
+                            : payStep?.link ? (
+                                <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">
+                                  {payStep.detail} ↗
+                                </a>
+                              ) : undefined,
                       },
                       {
                         title: "Analysis",
@@ -642,7 +714,7 @@ export default function HomePage() {
               {error && (
                 <div className="rounded-lg border border-red-900 bg-red-950/50 p-3 text-xs text-red-200">
                   {error}
-                  {alreadyPaid && <div className="mt-1 text-red-300/80">Your payment is kept: retrying won’t charge you again.</div>}
+                  {isPaid && <div className="mt-1 text-red-300/80">Nothing was charged unless a settlement link is shown.</div>}
                 </div>
               )}
 
@@ -656,6 +728,40 @@ export default function HomePage() {
                 </button>
               )}
             </Card>
+
+            {signedIn && (
+              <Card className="p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-white">My analyses</h2>
+                  <button type="button" onClick={loadHistory} className="text-[11px] text-gray-500 hover:text-gray-200">
+                    Refresh
+                  </button>
+                </div>
+                {history === null && <p className="text-xs text-gray-500">Loading…</p>}
+                {history?.length === 0 && <p className="text-xs text-gray-500">No analyses yet.</p>}
+                <ul className="space-y-1 max-h-64 overflow-y-auto">
+                  {history?.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        type="button"
+                        onClick={() => void openPast(r.id)}
+                        className={`w-full text-left rounded-lg px-2.5 py-1.5 text-xs hover:bg-gray-800/70 ${
+                          report?.id === r.id ? "bg-gray-800/70" : ""
+                        }`}
+                      >
+                        <div className="flex justify-between gap-2">
+                          <span className="font-mono text-blue-300 truncate">{r.service.split(".")[0]}</span>
+                          <span className="text-gray-500 shrink-0">{r.created_at.slice(0, 16).replace("T", " ")}</span>
+                        </div>
+                        <div className="text-gray-400 truncate">
+                          {r.params?.goal || r.inputs.map((i) => i.name).join(", ")}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
           </aside>
         </div>
 
@@ -747,7 +853,7 @@ export default function HomePage() {
                       <dd className="text-gray-200">
                         {report.payment.amount} {report.payment.symbol} from{" "}
                         <span className="font-mono">{short(report.payment.from)}</span> ·{" "}
-                        <a className="text-blue-400 hover:text-blue-300 font-mono" href={etherscanTx(report.payment.tx)} target="_blank" rel="noreferrer">
+                        <a className="text-blue-400 hover:text-blue-300 font-mono" href={explorerTx(report.payment.tx, report.payment.network)} target="_blank" rel="noreferrer">
                           {short(report.payment.tx)} ↗
                         </a>
                       </dd>

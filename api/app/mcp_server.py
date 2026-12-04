@@ -35,14 +35,15 @@ async def run_service(
     service: str,
     file_urls: list[str],
     noise_threshold_percent: float = 2.5,
-    payment_tx: str | None = None,
+    payment_signature: str | None = None,
     goal: str | None = None,
 ) -> dict[str, Any]:
     """Run a service on public mzML file URLs.
 
     service: the service label (e.g. "gcms-profile") or its full ENS name.
     file_urls: http(s) URLs of .mzML or .mzML.gz files.
-    payment_tx: hash of the USDC transfer that pays this service (see quote).
+    payment_signature: x402 PaymentPayload, base64-encoded (the PAYMENT-SIGNATURE
+      header value). Call quote first: it returns the x402 requirements to sign.
     goal: what the user wants to learn; used by the AI-written report.
     Returns a report with a summary, input/result hashes and a result_url
     where the full result JSON can be downloaded.
@@ -54,16 +55,22 @@ async def run_service(
         raise ValueError(f"Unknown service '{service}'. Known: {', '.join(SERVICES)}")
     try:
         report, _ = await execute_from_urls(
-            svc, file_urls, noise_threshold_percent, settings, payment_tx, goal=goal
+            svc,
+            file_urls,
+            noise_threshold_percent,
+            settings,
+            payment_signature,
+            f"{settings.public_url}/services/{label}/run-from-urls",
+            goal=goal,
         )
     except PaymentRequired as exc:
-        raise ValueError(f"{exc} Payment requirements: {exc.requirements}") from exc
+        raise ValueError(f"{exc} x402 PaymentRequired: {exc.required}") from exc
     return report
 
 
 @mcp.tool()
 def quote(service: str) -> dict[str, Any]:
-    """Price of one run and where to pay it (null payment means free)."""
+    """Price of one run and the x402 requirements to sign (null payment means free)."""
     settings = get_settings()
     svc = SERVICES.get(service.split(".", 1)[0])
     if svc is None:

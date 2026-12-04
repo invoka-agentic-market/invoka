@@ -48,6 +48,7 @@ def save_report(
     output: dict[str, Any],
     summary: dict[str, Any],
     payment: dict[str, Any] | None = None,
+    user: str | None = None,
 ) -> dict[str, Any]:
     report_id = secrets.token_hex(8)
     report = {
@@ -59,6 +60,8 @@ def save_report(
         "params": params,
         "inputs": inputs,
         "payment": payment,
+        # The signed-in person who asked for the run (their agent may be the payer).
+        "user": user.lower() if user else None,
         "result_sha256": json_sha256(output),
         "result_url": f"{settings.public_url}/reports/{report_id}/result",
         "summary": summary,
@@ -85,8 +88,14 @@ def load_result_path(settings: Settings, report_id: str) -> Path | None:
     return path if path.exists() else None
 
 
+def report_user(report: dict[str, Any]) -> str | None:
+    """Who the run belongs to. Older runs were paid by the user's own wallet."""
+    user = report.get("user") or (report.get("payment") or {}).get("from")
+    return user.lower() if user else None
+
+
 def list_reports(
-    settings: Settings, label: str | None = None, limit: int | None = 50
+    settings: Settings, label: str | None = None, limit: int | None = 50, user: str | None = None
 ) -> list[dict[str, Any]]:
     if not settings.reports_dir.exists():
         return []
@@ -95,7 +104,9 @@ def list_reports(
         if path.name.endswith((".result.json", ".ai.json")):
             continue
         report = json.loads(path.read_text())
-        if label is None or report.get("label") == label:
+        if (label is None or report.get("label") == label) and (
+            user is None or report_user(report) == user.lower()
+        ):
             reports.append(report)
     reports.sort(key=lambda r: r.get("created_at", ""), reverse=True)
     return reports if limit is None else reports[:limit]

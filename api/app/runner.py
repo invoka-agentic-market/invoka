@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlparse
 import httpx
 
 from app.config import Settings
-from app.payments import release, verify_and_claim
+from app.payments import PendingPayment, release, settle, verify
 from app.reports import file_sha256, save_report
 from app.services import Service, code_sha256, ens_name, run_service, summarize, validate_file_count
 from app.storage import download_file
@@ -27,17 +27,18 @@ def temp_path(name: str) -> Path:
 
 
 async def charge(
-    service: Service, settings: Settings, payment_tx: str | None, payer: str | None
-) -> dict[str, Any] | None:
-    """Check and claim the payment for one run. None when payments are off."""
+    service: Service, settings: Settings, payment_header: str | None, resource_url: str
+) -> PendingPayment | None:
+    """Verify and claim the x402 payment for one run. None when payments are off."""
     if not settings.payments_enabled:
         return None
-    return await verify_and_claim(
+    return await verify(
         settings,
+        payment_header,
         price=service.price,
         ens_name=ens_name(service, settings),
-        tx_hash=payment_tx,
-        expected_payer=payer,
+        url=resource_url,
+        description=service.title,
     )
 
 
@@ -47,14 +48,17 @@ async def _analyze(
     names: list[str],
     noise_threshold_percent: float,
     settings: Settings,
-    payment: dict[str, Any] | None,
+    pending: PendingPayment | None,
     goal: str | None = None,
+    user: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     inputs = [
         {"name": name, "sha256": file_sha256(path), "bytes": path.stat().st_size}
         for path, name in zip(paths, names)
     ]
     output = await run_service(service, paths, names, noise_threshold_percent, settings)
+    # Settle only after the analysis worked: a failed run costs the caller nothing.
+    payment = await settle(settings, pending, ens_name=ens_name(service, settings)) if pending else None
     report = save_report(
         settings=settings,
         service_name=ens_name(service, settings),
@@ -65,6 +69,7 @@ async def _analyze(
         output=output,
         summary=summarize(output),
         payment=payment,
+        user=user,
     )
     return report, output
 
@@ -75,18 +80,19 @@ async def execute(
     names: list[str],
     noise_threshold_percent: float,
     settings: Settings,
-    payment_tx: str | None = None,
-    payer: str | None = None,
+    payment_header: str | None = None,
+    resource_url: str = "",
     goal: str | None = None,
+    user: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Charge, run the service on local files and save its report. Returns (report, output)."""
     validate_file_count(service, len(paths))
-    payment = await charge(service, settings, payment_tx, payer)
+    pending = await charge(service, settings, payment_header, resource_url)
     try:
-        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment, goal)
+        return await _analyze(service, paths, names, noise_threshold_percent, settings, pending, goal, user)
     except Exception:
-        if payment:
-            release(settings, payment["tx"])
+        if pending:
+            release(settings, pending.nonce)
         raise
 
 
@@ -95,13 +101,14 @@ async def execute_from_urls(
     file_urls: list[str],
     noise_threshold_percent: float,
     settings: Settings,
-    payment_tx: str | None = None,
-    payer: str | None = None,
+    payment_header: str | None = None,
+    resource_url: str = "",
     goal: str | None = None,
+    user: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Charge first (so unpaid calls download nothing), then download, run, clean up."""
     validate_file_count(service, len(file_urls))
-    payment = await charge(service, settings, payment_tx, payer)
+    pending = await charge(service, settings, payment_header, resource_url)
     paths: list[Path] = []
     names: list[str] = []
     try:
@@ -114,10 +121,10 @@ async def execute_from_urls(
                 await download_file(
                     client, url, path, settings.max_download_mb * 1024 * 1024
                 )
-        return await _analyze(service, paths, names, noise_threshold_percent, settings, payment, goal)
+        return await _analyze(service, paths, names, noise_threshold_percent, settings, pending, goal, user)
     except Exception:
-        if payment:
-            release(settings, payment["tx"])
+        if pending:
+            release(settings, pending.nonce)
         raise
     finally:
         for path in paths:

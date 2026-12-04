@@ -3,8 +3,10 @@
  * Used by the CLI and by the MCP server (src/mcp.ts) that AI agents connect to.
  */
 import { normalize } from "viem/ens";
+import { agentAddress, choosePayment, decode, signPayment, type PaymentRequired } from "./x402.js";
 import {
   CODE_KEY,
+  PAYMENT_KEY,
   PRICE_KEY,
   REPORTS_KEY,
   SERVICE_KEY,
@@ -25,6 +27,8 @@ export interface ServiceInfo {
   address: string | null;
   /** e.g. "0.50 USDC", or null when the service is free. */
   price: string | null;
+  /** Parsed `xyz.invoka.payment` record: x402 network and token. */
+  payment: { protocol?: string; network?: string; token?: string; decimals?: number } | null;
 }
 
 export interface TrackRecord {
@@ -78,7 +82,13 @@ export async function describeService(name: string): Promise<ServiceInfo> {
   } catch {
     service = null;
   }
-  return { name, records, service, address, price: records[PRICE_KEY] ?? null };
+  let payment: ServiceInfo["payment"] = null;
+  try {
+    payment = records[PAYMENT_KEY] ? JSON.parse(records[PAYMENT_KEY]!) : null;
+  } catch {
+    payment = null;
+  }
+  return { name, records, service, address, price: records[PRICE_KEY] ?? null, payment };
 }
 
 /** All services under a parent name, optionally filtered by a free-text query. */
@@ -128,27 +138,44 @@ export async function trackRecord(info: ServiceInfo): Promise<TrackRecord | null
   };
 }
 
-/** Resolve the run URL from ENS and call the service with public file URLs. */
+/**
+ * Resolve the run URL from ENS and call the service with public file URLs.
+ * Paid services answer 402 (x402). With AGENT_PRIVATE_KEY set, this agent checks
+ * the request against the service's ENS records, signs the payment and retries.
+ */
 export async function callService(
   name: string,
   fileUrls: string[],
   noiseThresholdPercent?: number,
-  paymentTx?: string,
+  goal?: string,
 ): Promise<unknown> {
   const info = await describeService(name);
   const runUrl = info.service?.run;
   if (!runUrl) throw new Error(`${name} has no ${SERVICE_KEY} record with a run URL.`);
-  const res = await fetch(runUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      file_urls: fileUrls,
-      noise_threshold_percent: noiseThresholdPercent ?? null,
-      payment_tx: paymentTx ?? null,
-    }),
+  const body = JSON.stringify({
+    file_urls: fileUrls,
+    noise_threshold_percent: noiseThresholdPercent ?? null,
+    goal: goal ?? null,
   });
-  const body = await res.json().catch(() => ({ error: res.statusText }));
-  if (res.status === 402) return { payment_required: body };
-  if (!res.ok) throw new Error(`${name} failed (${res.status}): ${JSON.stringify(body)}`);
-  return body;
+  const post = (headers: Record<string, string> = {}) =>
+    fetch(runUrl, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+
+  let res = await post();
+  let paidBy: string | null = null;
+  if (res.status === 402) {
+    const required = decode<PaymentRequired>(res.headers.get("PAYMENT-REQUIRED"));
+    if (!required) throw new Error(`${name} answered 402 without a PAYMENT-REQUIRED header.`);
+    if (!agentAddress) return { payment_required: required, note: "Set AGENT_PRIVATE_KEY to let this agent pay." };
+    const option = choosePayment(
+      required,
+      { address: info.address, price: info.price, ...info.payment },
+      name,
+    );
+    res = await post({ "PAYMENT-SIGNATURE": await signPayment(required, option) });
+    paidBy = agentAddress;
+  }
+  const out = await res.json().catch(() => ({ error: res.statusText }));
+  if (!res.ok) throw new Error(`${name} failed (${res.status}): ${JSON.stringify(out)}`);
+  const settlement = decode<Record<string, unknown>>(res.headers.get("PAYMENT-RESPONSE"));
+  return paidBy ? { ...out, x402: { paid_by: paidBy, settlement } } : out;
 }

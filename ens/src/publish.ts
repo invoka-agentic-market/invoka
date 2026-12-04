@@ -31,6 +31,8 @@ export interface RecordSet {
   chain: string;
   parent: { name: string; records: Record<string, string> };
   services: { name: string; records: Record<string, string>; address?: string | null }[];
+  /** Agents that are not services, e.g. the buyer agent that pays them. */
+  agents?: { name: string; records: Record<string, string>; address?: string | null }[];
 }
 
 const dnsEncode = (name: string): Hex => toHex(packetToBytes(normalize(name)));
@@ -67,15 +69,15 @@ export async function publish({ dryRun = false } = {}): Promise<void> {
     throw new Error(`API publishes for ${parent} but ENS_PARENT_NAME is ${defaultParent}.`);
   }
 
-  const wanted = [set.parent, ...set.services];
+  const wanted = [set.parent, ...set.services, ...(set.agents ?? [])];
   const changes: { name: string; key: string; value: string }[] = [];
   for (const { name, records } of wanted) {
     for (const [key, value] of Object.entries(records)) {
       if ((await readText(name, key)) !== value) changes.push({ name, key, value });
     }
   }
-  // addr records: the wallet that gets paid when someone pays this ENS name.
-  for (const { name, address } of set.services) {
+  // addr records: who gets paid (services) or who pays (the buyer agent's account).
+  for (const { name, address } of [...set.services, ...(set.agents ?? [])]) {
     if (!address) continue;
     if ((await readAddress(name))?.toLowerCase() !== address.toLowerCase()) {
       changes.push({ name, key: ADDR_KEY, value: getAddress(address) });

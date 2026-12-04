@@ -1,15 +1,25 @@
-"""Pay-the-name payments: check an ERC-20 transfer to the service's ENS address.
+"""x402 payments (protocol v2, "exact" scheme on EVM).
 
-The client sends USDC to the address in the service's ENS `addr` record, then
-gives the transaction hash to the run endpoint. Before running, the API reads
-the receipt from the chain and checks token, recipient, amount and (optionally)
-payer. Each transaction pays for one run only.
+A paid service answers an unpaid call with HTTP 402 and a `PAYMENT-REQUIRED`
+header (base64 JSON) that says what to pay: amount, token, network and the
+service's ENS address. The calling agent signs an EIP-3009 authorization (no gas,
+no wallet pop-up) and retries with a `PAYMENT-SIGNATURE` header.
+
+The service then:
+1. checks the signed payment matches what it asked for, and claims its nonce
+   so the same signature cannot pay for two runs at once;
+2. asks the x402 facilitator to verify it;
+3. runs the analysis;
+4. asks the facilitator to settle it on chain, and only then returns the result
+   with a `PAYMENT-RESPONSE` header. If the run fails, nothing is settled.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -18,136 +28,215 @@ import httpx
 
 from app.config import Settings
 
-TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-_TX_HASH = re.compile(r"^0x[0-9a-f]{64}$")
+X402_VERSION = 2
+HEADER_REQUIRED = "PAYMENT-REQUIRED"
+HEADER_SIGNATURE = "PAYMENT-SIGNATURE"
+HEADER_RESPONSE = "PAYMENT-RESPONSE"
+_NONCE = re.compile(r"^0x[0-9a-f]{64}$")
 
 
 class PaymentRequired(Exception):
-    """Raised when a paid service is called without a valid payment."""
+    """Raised when a paid service is called without a valid payment (HTTP 402)."""
 
-    def __init__(self, message: str, requirements: dict[str, Any]):
+    def __init__(self, message: str, required: dict[str, Any] | None = None):
         super().__init__(message)
-        self.requirements = requirements
+        self.required = required or {}
+
+
+class PaymentInvalid(Exception):
+    """The PAYMENT-SIGNATURE header cannot be read (HTTP 400)."""
 
 
 def amount_units(price: str, decimals: int) -> int:
     return int(Decimal(price) * (10**decimals))
 
 
-def requirements(settings: Settings, price: str, ens_name: str) -> dict[str, Any]:
-    """What a client must pay (returned with HTTP 402 and in the manifest)."""
+def encode_header(data: dict[str, Any]) -> str:
+    return base64.b64encode(json.dumps(data, separators=(",", ":")).encode()).decode()
+
+
+def decode_header(value: str) -> dict[str, Any]:
+    try:
+        data = json.loads(base64.b64decode(value.strip(), validate=False))
+    except (ValueError, TypeError) as exc:
+        raise PaymentInvalid("PAYMENT-SIGNATURE is not base64-encoded JSON.") from exc
+    if not isinstance(data, dict):
+        raise PaymentInvalid("PAYMENT-SIGNATURE must be a JSON object.")
+    return data
+
+
+def accepts(settings: Settings, price: str) -> dict[str, Any]:
+    """The one payment option a service accepts (x402 PaymentRequirements)."""
     return {
-        "chain_id": settings.chain_id,
-        "token": settings.payment_token,
-        "symbol": settings.payment_symbol,
-        "decimals": settings.payment_decimals,
-        "amount": price,
-        "amount_units": str(amount_units(price, settings.payment_decimals)),
-        "pay_to": settings.payee_address,
-        "pay_to_ens": ens_name,
+        "scheme": "exact",
+        "network": settings.payment_network,
+        "amount": str(amount_units(price, settings.payment_decimals)),
+        "asset": settings.payment_token,
+        "payTo": settings.payee_address,
+        "maxTimeoutSeconds": 300,
+        "extra": {"name": settings.payment_token_name, "version": settings.payment_token_version},
     }
 
 
-def _topic_address(topic: str) -> str:
-    return "0x" + topic[-40:].lower()
+def payment_required(
+    settings: Settings, *, price: str, ens_name: str, url: str, description: str, error: str | None = None
+) -> dict[str, Any]:
+    """The x402 PaymentRequired object (sent base64-encoded in PAYMENT-REQUIRED)."""
+    body: dict[str, Any] = {
+        "x402Version": X402_VERSION,
+        "resource": {
+            "url": url,
+            "description": description,
+            "mimeType": "application/json",
+            "serviceName": ens_name,
+        },
+        "accepts": [accepts(settings, price)],
+    }
+    if error:
+        body["error"] = error
+    return body
 
 
-def find_transfer(
-    receipt: dict[str, Any], token: str, pay_to: str, min_units: int
-) -> dict[str, Any] | None:
-    """The first transfer of `token` to `pay_to` worth at least `min_units`, if any."""
-    if receipt.get("status") != "0x1":
-        return None
-    for log in receipt.get("logs") or []:
-        topics = log.get("topics") or []
-        if (
-            len(topics) == 3
-            and topics[0].lower() == TRANSFER_TOPIC
-            and log.get("address", "").lower() == token.lower()
-            and _topic_address(topics[2]) == pay_to.lower()
-        ):
-            value = int(log.get("data") or "0x0", 16)
-            if value >= min_units:
-                return {"from": _topic_address(topics[1]), "to": pay_to.lower(), "units": value}
-    return None
+@dataclass
+class PendingPayment:
+    """A verified payment that is not settled yet."""
+
+    payload: dict[str, Any]
+    requirements: dict[str, Any]
+    payer: str
+    nonce: str
 
 
-async def fetch_receipt(settings: Settings, tx_hash: str) -> dict[str, Any] | None:
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.post(
-            settings.rpc_url,
-            json={"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionReceipt", "params": [tx_hash]},
-        )
-        resp.raise_for_status()
-        return resp.json().get("result")
+def check_payload(payload: dict[str, Any], requirements: dict[str, Any]) -> tuple[str, str]:
+    """Check the signed payment matches what we asked for. Returns (payer, nonce)."""
+    if payload.get("x402Version") != X402_VERSION:
+        raise PaymentInvalid(f"Only x402 version {X402_VERSION} is supported.")
+    accepted = payload.get("accepted") or {}
+    for key in ("scheme", "network", "asset", "payTo", "amount"):
+        if str(accepted.get(key, "")).lower() != str(requirements[key]).lower():
+            raise PaymentInvalid(f"The payment does not match this service ({key}).")
+    auth = (payload.get("payload") or {}).get("authorization") or {}
+    if str(auth.get("to", "")).lower() != requirements["payTo"].lower():
+        raise PaymentInvalid("The authorization pays a different address.")
+    try:
+        if int(auth.get("value", 0)) < int(requirements["amount"]):
+            raise PaymentInvalid("The authorization is for less than the price.")
+    except (TypeError, ValueError) as exc:
+        raise PaymentInvalid("The authorization value is not a number.") from exc
+    nonce = str(auth.get("nonce", "")).lower()
+    if not _NONCE.match(nonce):
+        raise PaymentInvalid("The authorization nonce is not a 32-byte hex value.")
+    return str(auth.get("from", "")).lower(), nonce
 
 
-def _claim_path(settings: Settings, tx_hash: str):
-    return settings.payments_dir / f"{tx_hash}.json"
+async def _facilitator(settings: Settings, path: str, payload: dict[str, Any], requirements: dict[str, Any]) -> dict[str, Any]:
+    body = {"x402Version": X402_VERSION, "paymentPayload": payload, "paymentRequirements": requirements}
+    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+        resp = await client.post(f"{settings.facilitator_url}/{path}", json=body)
+    try:
+        data = resp.json()
+    except ValueError:
+        data = {}
+    if resp.status_code >= 500 or not isinstance(data, dict) or not data:
+        raise PaymentRequired(f"The x402 facilitator is unavailable (HTTP {resp.status_code}). Try again shortly.")
+    return data
 
 
-def claim(settings: Settings, tx_hash: str, payment: dict[str, Any]) -> None:
-    """Mark a transaction as used. Fails if it already paid for a run."""
+def _claim_path(settings: Settings, nonce: str):
+    return settings.payments_dir / f"{nonce}.json"
+
+
+def claim(settings: Settings, nonce: str, record: dict[str, Any]) -> None:
+    """Mark a payment nonce as in use. Fails if it already paid (or is paying) for a run."""
     settings.payments_dir.mkdir(parents=True, exist_ok=True)
     try:
-        with open(_claim_path(settings, tx_hash), "x") as fh:
-            json.dump(payment, fh)
+        with open(_claim_path(settings, nonce), "x") as fh:
+            json.dump(record, fh)
     except FileExistsError as exc:
-        raise PaymentRequired("This payment was already used for another run.", {}) from exc
+        raise PaymentInvalid("This payment was already used for another run.") from exc
 
 
-def release(settings: Settings, tx_hash: str) -> None:
-    """Free a claimed payment when the run failed, so the user can retry with it."""
-    _claim_path(settings, tx_hash).unlink(missing_ok=True)
+def release(settings: Settings, nonce: str) -> None:
+    """Free a claimed nonce when the run failed (nothing was settled)."""
+    _claim_path(settings, nonce).unlink(missing_ok=True)
 
 
-async def verify_and_claim(
-    settings: Settings,
-    *,
-    price: str,
-    ens_name: str,
-    tx_hash: str | None,
-    expected_payer: str | None = None,
-) -> dict[str, Any]:
-    """Check the payment on chain and claim it. Raises PaymentRequired otherwise."""
-    reqs = requirements(settings, price, ens_name)
-    if not tx_hash:
+async def verify(
+    settings: Settings, header: str | None, *, price: str, ens_name: str, url: str, description: str
+) -> PendingPayment:
+    """Check and claim the payment in a PAYMENT-SIGNATURE header. Raises PaymentRequired."""
+
+    def required(error: str | None = None) -> dict[str, Any]:
+        return payment_required(settings, price=price, ens_name=ens_name, url=url, description=description, error=error)
+
+    if not header:
         raise PaymentRequired(
-            f"{ens_name} costs {price} {settings.payment_symbol}. "
-            "Send it to pay_to and retry with payment_tx.",
-            reqs,
+            f"{ens_name} costs {price} {settings.payment_symbol} (x402). "
+            f"Retry with a {HEADER_SIGNATURE} header.",
+            required(),
         )
-    tx_hash = tx_hash.strip().lower()
-    if not _TX_HASH.match(tx_hash):
-        raise PaymentRequired("payment_tx is not a transaction hash.", reqs)
+    requirements = accepts(settings, price)
+    try:
+        payload = decode_header(header)
+        payer, nonce = check_payload(payload, requirements)
+    except PaymentInvalid as exc:
+        raise PaymentRequired(str(exc), required(str(exc))) from exc
 
-    receipt = await fetch_receipt(settings, tx_hash)
-    if receipt is None:
-        raise PaymentRequired("Payment transaction not found or not mined yet. Retry shortly.", reqs)
-    transfer = find_transfer(
-        receipt,
-        settings.payment_token,
-        settings.payee_address,
-        amount_units(price, settings.payment_decimals),
-    )
-    if transfer is None:
-        raise PaymentRequired(
-            f"Transaction does not pay {price} {settings.payment_symbol} to {settings.payee_address}.",
-            reqs,
-        )
-    if expected_payer and transfer["from"] != expected_payer.lower():
-        raise PaymentRequired("Payment was sent from a different wallet than the signed-in one.", reqs)
+    try:
+        claim(settings, nonce, {"payer": payer, "claimed_at": _now(), "service": ens_name})
+    except PaymentInvalid as exc:
+        raise PaymentRequired(str(exc), required(str(exc))) from exc
+    try:
+        result = await _facilitator(settings, "verify", payload, requirements)
+        if not result.get("isValid"):
+            reason = result.get("invalidReason") or "invalid payment"
+            raise PaymentRequired(f"Payment rejected by the facilitator: {reason}.", required(reason))
+    except Exception:
+        release(settings, nonce)
+        raise
+    return PendingPayment(payload, requirements, str(result.get("payer") or payer).lower(), nonce)
 
-    payment = {
-        "tx": tx_hash,
-        "chain_id": settings.chain_id,
-        "from": transfer["from"],
-        "to": transfer["to"],
-        "token": settings.payment_token,
-        "amount": str(Decimal(transfer["units"]) / (10**settings.payment_decimals)),
+
+async def settle(settings: Settings, pending: PendingPayment, *, ens_name: str) -> dict[str, Any]:
+    """Settle a verified payment on chain. Returns the payment record for the report."""
+    try:
+        result = await _facilitator(settings, "settle", pending.payload, pending.requirements)
+    except Exception:
+        release(settings, pending.nonce)
+        raise
+    if not result.get("success"):
+        release(settings, pending.nonce)
+        reason = result.get("errorReason") or "settlement failed"
+        raise PaymentRequired(f"Payment could not be settled: {reason}.")
+    units = int(pending.requirements["amount"])
+    record = {
+        "protocol": "x402",
+        "network": result.get("network") or pending.requirements["network"],
+        "tx": result.get("transaction"),
+        "from": str(result.get("payer") or pending.payer).lower(),
+        "to": pending.requirements["payTo"].lower(),
+        "to_ens": ens_name,
+        "token": pending.requirements["asset"],
+        "amount": str(Decimal(units) / (10**settings.payment_decimals)),
+        "amount_units": str(units),
         "symbol": settings.payment_symbol,
-        "block": int(receipt.get("blockNumber", "0x0"), 16),
-        "verified_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "nonce": pending.nonce,
+        "settled_at": _now(),
     }
-    claim(settings, tx_hash, payment)
-    return payment
+    _claim_path(settings, pending.nonce).write_text(json.dumps(record, indent=2))
+    return record
+
+
+def settlement_header(record: dict[str, Any]) -> str:
+    """The PAYMENT-RESPONSE header for a settled payment."""
+    return encode_header({
+        "success": True,
+        "payer": record["from"],
+        "transaction": record["tx"],
+        "network": record["network"],
+        "amount": record["amount_units"],
+    })
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

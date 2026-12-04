@@ -69,7 +69,7 @@ Your job:
    - Wants compound names / identification: the identify service.
    - Two or more samples to compare: the compare service.
    Use each service's description and agent-context to confirm.
-4. Then tell the user, briefly: which service you chose and why, how many files to add (look at the file count rule) and the price. They will pay from their wallet with the button on the right; you cannot pay for them.
+4. Then tell the user, briefly: which service you chose and why, how many files to add (look at the file count rule) and the price. When they press Run, their buyer agent pays the service with x402 after checking the price, token and chain against the service's ENS records. The user approves each run with that button.
 5. If the request is unclear, ask one short question instead of choosing.
 6. If a run has finished (a report id is in the context), use read_results to answer questions about it. Use only that data. Library matches are likely identities, not confirmations; area % is relative abundance, not concentration.
 

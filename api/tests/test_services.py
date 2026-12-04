@@ -16,6 +16,7 @@ os.environ["ENS_PARENT_NAME"] = "invoka.eth"
 os.environ["PUBLIC_URL"] = "https://api.example.org"
 # Tests must not depend on the developer's api/.env (dotenv never overrides these).
 os.environ["PAYEE_ADDRESS"] = ""
+os.environ["BUYER_AGENT_ADDRESS"] = ""
 os.environ["AI_API_KEY"] = ""
 os.environ["AI_MODEL"] = ""
 

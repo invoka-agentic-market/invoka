@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
@@ -17,9 +17,9 @@ from pydantic import BaseModel, Field
 from app.ai_report import AIReportError, load_ai_report, write_ai_report
 from app.config import get_settings
 from app.mcp_server import mcp
-from app.payments import PaymentRequired
+from app.payments import HEADER_REQUIRED, HEADER_RESPONSE, PaymentRequired, encode_header, settlement_header
 from app.reports import list_reports, load_report, load_result_path, stats
-from app.runner import execute, execute_from_urls, safe_filename, temp_path
+from app.runner import charge, execute, execute_from_urls, safe_filename, temp_path
 from app.services import SERVICES, Service, ens_records, manifest, payment_info, validate_file_count
 
 logging.basicConfig(
@@ -62,6 +62,7 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[HEADER_REQUIRED, HEADER_RESPONSE],
 )
 
 
@@ -69,15 +70,23 @@ class RunFromUrlsRequest(BaseModel):
     file_urls: list[str] = Field(min_length=1)
     noise_threshold_percent: float | None = None
     include_result: bool = False
-    payment_tx: str | None = None
-    payer: str | None = None
     goal: str | None = None
+    # The signed-in person the run is for (their agent pays).
+    user: str | None = None
 
 
 @app.exception_handler(PaymentRequired)
 async def payment_required(_, exc: PaymentRequired) -> JSONResponse:
-    """HTTP 402 with what to pay, so clients (and agents) can pay and retry."""
-    return JSONResponse(status_code=402, content={"detail": str(exc), "payment": exc.requirements})
+    """x402: HTTP 402 with a PAYMENT-REQUIRED header (and the same object in the body)."""
+    headers = {HEADER_REQUIRED: encode_header(exc.required)} if exc.required else {}
+    return JSONResponse(status_code=402, content={"detail": str(exc), **exc.required}, headers=headers)
+
+
+def _paid_response(body: dict[str, Any], report: dict[str, Any]) -> JSONResponse:
+    """200 with the x402 PAYMENT-RESPONSE header when the run was paid."""
+    payment = report.get("payment")
+    headers = {HEADER_RESPONSE: settlement_header(payment)} if payment and payment.get("tx") else {}
+    return JSONResponse(content=body, headers=headers)
 
 
 def _service(label: str) -> Service:
@@ -121,20 +130,25 @@ async def service_reports(label: str, limit: int = 50) -> dict[str, Any]:
 @app.post("/services/{label}/run")
 async def run_upload(
     label: str,
-    files: Annotated[list[UploadFile], File(...)],
+    files: Annotated[list[UploadFile] | None, File()] = None,
     noise_threshold_percent: Annotated[float | None, Form()] = None,
-    payment_tx: Annotated[str | None, Form()] = None,
-    payer: Annotated[str | None, Form()] = None,
     goal: Annotated[str | None, Form()] = None,
-) -> dict[str, Any]:
-    """Run a service on uploaded files (used by the web UI). Returns report + full result.
+    user: Annotated[str | None, Form()] = None,
+    payment_signature: Annotated[str | None, Header(alias="PAYMENT-SIGNATURE")] = None,
+) -> JSONResponse:
+    """Run a service on uploaded files. Returns report + full result.
 
-    When payments are on, `payment_tx` must pay this service (see /quote); `payer`,
-    if given, must be the wallet that sent it.
+    Paid services use x402: without a PAYMENT-SIGNATURE header the reply is 402
+    with a PAYMENT-REQUIRED header (even with no files, so agents can ask the
+    price cheaply before uploading).
     """
     service = _service(label)
     settings = get_settings()
+    resource = f"{settings.public_url}/services/{label}/run"
+    if settings.payments_enabled and not payment_signature:
+        await charge(service, settings, None, resource)  # raises PaymentRequired (402)
     noise = noise_threshold_percent if noise_threshold_percent is not None else settings.default_noise_threshold_percent
+    files = files or []
     try:
         validate_file_count(service, len(files))
     except ValueError as exc:
@@ -151,28 +165,45 @@ async def run_upload(
             with open(path, "wb") as fh:
                 while chunk := await upload.read(65536):
                     fh.write(chunk)
-        report, output = await execute(service, paths, names, noise, settings, payment_tx, payer, goal)
+        report, output = await execute(
+            service, paths, names, noise, settings, payment_signature, resource, goal, user
+        )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         for path in paths:
             path.unlink(missing_ok=True)
-    return {"report": report, "result": output}
+    return _paid_response({"report": report, "result": output}, report)
 
 
 @app.post("/services/{label}/run-from-urls")
-async def run_from_urls(label: str, body: RunFromUrlsRequest) -> dict[str, Any]:
-    """Run a service on public file URLs (used by agents). Returns the report."""
+async def run_from_urls(
+    label: str,
+    body: RunFromUrlsRequest,
+    payment_signature: Annotated[str | None, Header(alias="PAYMENT-SIGNATURE")] = None,
+) -> JSONResponse:
+    """Run a service on public file URLs (used by agents). Returns the report. x402 when paid."""
     service = _service(label)
     settings = get_settings()
+    resource = f"{settings.public_url}/services/{label}/run-from-urls"
     noise = body.noise_threshold_percent if body.noise_threshold_percent is not None else settings.default_noise_threshold_percent
     try:
         report, output = await execute_from_urls(
-            service, body.file_urls, noise, settings, body.payment_tx, body.payer, body.goal
+            service, body.file_urls, noise, settings, payment_signature, resource, body.goal, body.user
         )
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"report": report, "result": output} if body.include_result else {"report": report}
+    body_out = {"report": report, "result": output} if body.include_result else {"report": report}
+    return _paid_response(body_out, report)
+
+
+@app.get("/users/{address}/reports")
+async def user_reports(address: str, limit: int = 100) -> dict[str, Any]:
+    """Every run done for a signed-in user (the web app shows them as "My analyses")."""
+    if not (address.startswith("0x") and len(address) == 42):
+        raise HTTPException(status_code=400, detail="Not an address.")
+    found = list_reports(get_settings(), user=address, limit=max(1, min(limit, 500)))
+    return {"user": address.lower(), "reports": found}
 
 
 @app.get("/reports/{report_id}")

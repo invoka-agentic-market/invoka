@@ -7,7 +7,9 @@
 Every service has its own ENS name, for example `gcms-profile.invoka.eth`.
 The name's records say what the service does, where to call it, which code it runs and where its past reports are.
 A person (through the web app) or an AI agent (through MCP) only needs the name: everything else is read from ENS.
-Users sign in with their wallet and pay the service's ENS name in test USDC; the service checks the payment on chain before it runs.
+Agents pay each other with **x402**: a buyer agent with its own ENS name (`concierge.invoka.eth`) finds a service on ENS,
+checks the 402 payment request against the service's ENS records, and signs a USDC payment. No wallet pop-up and no gas.
+People sign in with their wallet only so their analyses are kept under their address.
 
 Any service can be published this way. The first ones analyse GC-MS data (`.mzML` files) for phytochemistry.
 
@@ -40,8 +42,17 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 2. **Find.** A client reads `xyz.invoka.services` on the parent name to list services, then reads each service's records.
 3. **Check.** Before using a service, the client reads its track record (`xyz.invoka.reports`: past runs with input and result hashes)
    and compares the code hash on ENS (`xyz.invoka.code`) with the one the endpoint reports. A mismatch means the service changed its code without updating its name.
-4. **Pay.** The user's wallet sends the price (`xyz.invoka.price`) in test USDC to the address on the service's ENS name (`addr`). Nobody else moves money: not the web app, not an AI agent.
-5. **Run.** The client calls the run URL from the records with the payment transaction hash. The API reads the transaction from Sepolia and checks token, recipient, amount and payer; each payment is good for one run. Every run produces a report: payment, input file hashes, code hash, parameters, result hash and a summary. The report becomes part of the track record.
+4. **Pay (x402).** The buyer agent calls the run URL. A paid service answers **HTTP 402** with a `PAYMENT-REQUIRED` header:
+   amount, token, network and the address to pay. The agent pays only if that matches the service's ENS records
+   (`addr`, `xyz.invoka.price`, `xyz.invoka.payment`) and its own spending limit. It then signs an EIP-3009 USDC
+   authorization and retries with a `PAYMENT-SIGNATURE` header.
+5. **Run.** The service verifies the payment with the x402 facilitator, runs the analysis, and only then settles the payment
+   on chain (Base Sepolia); a failed run costs nothing. The reply carries a `PAYMENT-RESPONSE` header with the transaction.
+   Every run produces a report: payment, input file hashes, code hash, parameters, result hash and a summary.
+   The report becomes part of the track record.
+
+ENS names and records live on **Ethereum Sepolia**; payments settle on **Base Sepolia** (Circle test USDC
+`0x036CbD53842c5426634e7929541eC2318f3dCF7e`) through the public facilitator `https://x402.org/facilitator`.
 
 ## ENS records of a service
 
@@ -56,8 +67,8 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 | `xyz.invoka.code` | SHA-256 of the analysis code | verification |
 | `xyz.invoka.reports` | `https://api…/services/gcms-profile/reports` | track record |
 | `xyz.invoka.price` | `0.50 USDC` | payment |
-| `xyz.invoka.payment` | `{"chain":11155111,"token":"0x240b…14aa","symbol":"USDC","decimals":6}` | payment |
-| `addr` (ETH address) | the wallet that receives payments | payment |
+| `xyz.invoka.payment` | `{"protocol":"x402","network":"eip155:84532","chain":84532,"token":"0x036C…CF7e","symbol":"USDC","decimals":6}` | payment |
+| `addr` (ETH address) | the address that receives payments (services) or pays them (the buyer agent) | payment |
 
 The parent name holds `description`, `url`, `agent-endpoint[mcp]` and `xyz.invoka.services` (the list of services).
 
@@ -109,15 +120,18 @@ pnpm install && pnpm dev
 
 Open http://localhost:3000. Before the records are on ENS, the app shows the records the API *would* publish, marked "not on ENS yet". After publishing it reads them from ENS.
 
-## Sign in and pay (web app)
+## Sign in, and let the agent pay (web app)
 
-1. Set `PAYEE_ADDRESS` in `api/.env` (the wallet that receives USDC), restart the API and run `pnpm publish-records` in `ens/`. That publishes the price and the `addr` record of every service. Without `PAYEE_ADDRESS`, runs are free.
-2. Set `SESSION_SECRET` in `web/.env.local` to a long random string.
-3. In the app: **Connect wallet** (MetaMask on Sepolia), then **Sign in** (a signed message, no gas).
-4. **Get 100 test USDC** mints the Sepolia test USDC (`0x240b0316Df57887DBBE58b586508b19e633a14aa`, which anyone can mint).
-5. Pick a service, add the `.mzML` file(s) and click **Pay … & run**. The wallet sends the price to the service's ENS address, the API checks the transaction and runs, and the report shows the payment with an Etherscan link.
-
-If the run fails after paying, the payment is not used up: the button turns into **Retry (already paid)**.
+1. Set `PAYEE_ADDRESS` in `api/.env` (receives USDC) and `BUYER_AGENT_ADDRESS` (the buyer agent's public address).
+   Restart the API and run `pnpm publish-records` in `ens/`: that publishes prices, payment records and `addr` records,
+   and the buyer agent's own name `concierge.<parent>`. Without `PAYEE_ADDRESS`, runs are free.
+2. In `web/.env`: `SESSION_SECRET` (long random string) and `AGENT_PRIVATE_KEY` (the buyer agent's key; server-side only).
+   `AGENT_MAX_PER_RUN` caps each payment (default 2.00 USDC).
+3. Fund the buyer agent's address with Base Sepolia USDC from https://faucet.circle.com. It needs no ETH: the facilitator pays gas.
+4. In the app: **Connect wallet** and **Sign in** (a signed message, no gas). This only identifies you;
+   **My analyses** lists every run done for your address.
+5. Ask the agent, or pick a service, add the `.mzML` file(s) and click **Run · agent pays …**.
+   The timeline shows each step: found on ENS → HTTP 402 → checked against ENS → signed → settled (Basescan link).
 
 ## AI-written report
 
@@ -147,7 +161,7 @@ In the web app, the user says what they want to learn ("what compounds are in my
 2. picks the service itself (`choose_service`) and fills in the order: service, question, settings;
 3. tells the user which files to add and the price.
 
-The user approves the payment in their wallet; the agent never pays. After the run, the user can ask
+The user approves each run with the Run button; the buyer agent then pays with x402. After the run, the user can ask
 the agent about the results (`read_results`).
 
 The agent runs in the web server ([web/src/lib/agent.ts](web/src/lib/agent.ts)) and uses the same
@@ -208,9 +222,10 @@ Two ways, both in [docs/agents.md](docs/agents.md):
 | --- | --- | --- |
 | GET | `/services` | All service manifests |
 | GET | `/services/{label}` | One manifest (`agent-endpoint[web]`) |
-| POST | `/services/{label}/run` | Run with uploaded files (multipart `files`, `noise_threshold_percent`, `payment_tx`, `payer`) → report + result |
-| POST | `/services/{label}/run-from-urls` | Run with `{"file_urls": [...], "payment_tx": "0x…"}` → report (add `"include_result": true` for the full result) |
-| GET | `/services/{label}/quote` | Price and where to pay (`payment` is null when free) |
+| POST | `/services/{label}/run` | Run with uploaded files (multipart `files`, `noise_threshold_percent`, `goal`, `user`) → report + result. x402 when paid |
+| POST | `/services/{label}/run-from-urls` | Run with `{"file_urls": [...], "goal": "...", "user": "0x…"}` → report (add `"include_result": true` for the full result). x402 when paid |
+| GET | `/services/{label}/quote` | Price and the x402 requirements (`payment` is null when free) |
+| GET | `/users/{address}/reports` | Every run done for a signed-in user |
 | GET | `/services/{label}/reports` | Track record: run count and recent reports |
 | GET | `/reports/{id}` · `/reports/{id}/result` | One report and its full result |
 | POST · GET | `/reports/{id}/ai-report` | Write (once) or read the AI report of a run |
@@ -218,7 +233,10 @@ Two ways, both in [docs/agents.md](docs/agents.md):
 | POST | `/mcp` | MCP (streamable HTTP) |
 | GET | `/healthcheck` | Health |
 
-A paid run without a valid `payment_tx` returns **HTTP 402** with what to pay: `{"detail": "...", "payment": {"chain_id", "token", "amount", "amount_units", "pay_to", "pay_to_ens"}}`.
+Paid runs follow **x402 v2**. Without a `PAYMENT-SIGNATURE` header the reply is **HTTP 402** with a `PAYMENT-REQUIRED`
+header (base64 JSON: `x402Version`, `resource`, `accepts: [{scheme: "exact", network: "eip155:84532", amount, asset, payTo, extra}]`);
+the same object is in the body. `/run` answers 402 even with no files, so an agent can learn the price before uploading.
+A paid reply carries `PAYMENT-RESPONSE` (base64 JSON with the settlement `transaction`). The same signature cannot pay twice.
 
 ## Add a new service
 

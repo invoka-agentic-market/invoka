@@ -111,8 +111,8 @@ export function friendlyError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   const msg = raw.split("\n")[0];
   if (/user (rejected|denied)|rejected the request/i.test(raw)) return "You cancelled the request in your wallet.";
-  if (/exceeds balance|insufficient (funds|balance)|transfer amount exceeds/i.test(raw))
-    return "Not enough test USDC or Sepolia ETH. Use “Get 100 test USDC”, and make sure the wallet has a little Sepolia ETH for gas.";
+  if (/insufficient_balance|exceeds balance|insufficient (funds|balance)/i.test(raw))
+    return "The buyer agent does not have enough USDC on Base Sepolia. Fund its address at faucet.circle.com. Nothing was charged.";
   if (/busy|rate-limited|high demand/i.test(raw)) return "The AI model is busy right now. Try again in a minute.";
   if (/not configured/i.test(raw)) return "AI reports are not configured on the API (AI_API_KEY / AI_MODEL).";
   return msg;

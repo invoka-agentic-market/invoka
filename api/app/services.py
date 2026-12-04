@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
-from app.payments import requirements
+from app.payments import X402_VERSION, accepts
 from app.gcms import analyze_gcms_files
 from app.mona import identify_top_peaks
 
@@ -134,7 +134,14 @@ def payment_info(service: Service, settings: Settings) -> dict[str, Any] | None:
     """Payment requirements, or None when the API runs for free."""
     if not settings.payments_enabled:
         return None
-    return requirements(settings, service.price, ens_name(service, settings))
+    return {
+        "protocol": "x402",
+        "x402Version": X402_VERSION,
+        "price": f"{service.price} {settings.payment_symbol}",
+        "pay_to_ens": ens_name(service, settings),
+        "facilitator": settings.facilitator_url,
+        "accepts": [accepts(settings, service.price)],
+    }
 
 
 def service_records(service: Service, settings: Settings) -> dict[str, str]:
@@ -154,8 +161,9 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
     )
     if settings.payments_enabled:
         agent_context += (
-            f" Price: {service.price} {settings.payment_symbol} per run, paid to this ENS name's "
-            "address; pass the transaction hash as payment_tx."
+            f" Price: {service.price} {settings.payment_symbol} per run, paid with x402 "
+            f"(network {settings.payment_network}) to this ENS name's address: call the run URL, "
+            "read the PAYMENT-REQUIRED header of the 402 reply, retry with PAYMENT-SIGNATURE."
         )
     compact = {
         "v": 1,
@@ -177,6 +185,8 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         records[f"{RECORD_PREFIX}.price"] = f"{service.price} {settings.payment_symbol}"
         records[f"{RECORD_PREFIX}.payment"] = json.dumps(
             {
+                "protocol": "x402",
+                "network": settings.payment_network,
                 "chain": settings.chain_id,
                 "token": settings.payment_token,
                 "symbol": settings.payment_symbol,
@@ -194,7 +204,34 @@ def parent_records(settings: Settings) -> dict[str, str]:
         "url": settings.public_url,
         "agent-endpoint[mcp]": f"{settings.public_url}/mcp",
         f"{RECORD_PREFIX}.services": ",".join(SERVICES),
+        **(
+            {f"{RECORD_PREFIX}.agents": settings.buyer_agent_label}
+            if settings.buyer_agent_address
+            else {}
+        ),
     }
+
+
+def agent_records(settings: Settings) -> list[dict[str, Any]]:
+    """ENS records for the buyer agent: the agent that finds services and pays them."""
+    if not settings.buyer_agent_address:
+        return []
+    name = f"{settings.buyer_agent_label}.{settings.ens_parent_name}"
+    records = {
+        "description": "Buyer agent. Finds services under this name on ENS and pays them with x402 for its users.",
+        "agent-context": (
+            f"Buyer agent for {settings.ens_parent_name}. It reads each service's ENS records "
+            "(agent-context, price, payment network and token, addr) and pays with x402 only when the "
+            "402 request matches them. It pays USDC on "
+            f"{settings.payment_network}, at most {settings.buyer_agent_max_per_run} USDC per run. "
+            "Its paying account is this name's addr record."
+        ),
+        f"{RECORD_PREFIX}.role": "buyer",
+    }
+    if settings.web_url:
+        records["url"] = settings.web_url
+        records["agent-endpoint[web]"] = settings.web_url
+    return [{"name": name, "records": records, "address": settings.buyer_agent_address}]
 
 
 def ens_records(settings: Settings) -> dict[str, Any]:
@@ -214,6 +251,7 @@ def ens_records(settings: Settings) -> dict[str, Any]:
             }
             for s in SERVICES.values()
         ],
+        "agents": agent_records(settings),
     }
 
 

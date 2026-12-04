@@ -21,7 +21,7 @@ agent                         ENS (read only)                         service AP
 
 1. **Find.** The LLM picks a service from `description` and `agent-context`. `agent-context` is plain text written for an LLM: what the service does, what input it takes and how to call it.
 2. **Check.** The agent reads the service's track record: how many runs, recent report hashes, and whether the code hash on ENS matches the code the endpoint says it runs. It can refuse a service with no history or a code mismatch.
-3. **Pay.** Paid services publish a price (`xyz.invoka.price`) and a payee (`addr`) on ENS. The agent never pays: it tells the user what to pay and where, the user's wallet sends it, and the agent passes the transaction hash as `payment_tx`. Without it, `run_service` returns `payment_required` with the amount and address.
+3. **Pay (x402).** Paid services publish a price (`xyz.invoka.price`), a payment record (`xyz.invoka.payment`: x402, network, token) and a payee (`addr`) on ENS. The service answers 402 with a `PAYMENT-REQUIRED` header. With `AGENT_PRIVATE_KEY` set, the agent pays only if that request matches the ENS records and its cap (`AGENT_MAX_PER_RUN`), signs an EIP-3009 USDC authorization and retries with `PAYMENT-SIGNATURE`. Without a key, `run_service` returns `payment_required`.
 4. **Run.** The run URL comes from ENS, never from the prompt. Inputs are public file URLs (agents cannot upload files through MCP).
 5. **Use the report.** The summary (top peaks, matches, comparison verdict) is small enough for the LLM to reason about. `result_url` points to the full JSON if needed. The input and result hashes let anyone check later that this result came from these files.
 

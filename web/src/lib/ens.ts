@@ -50,7 +50,14 @@ export interface ServiceEntry {
   /** Price from ENS, e.g. "0.50 USDC"; null when free. */
   price: string | null;
   /** Token from ENS (`xyz.invoka.payment`). */
-  payment: { chain: number; token: `0x${string}`; symbol: string; decimals: number } | null;
+  payment: {
+    protocol?: string;
+    network?: string;
+    chain: number;
+    token: `0x${string}`;
+    symbol: string;
+    decimals: number;
+  } | null;
   /** True when the API asks to be paid somewhere other than the ENS address. */
   payeeMismatch: boolean;
   trackRecord: { runs: number; last_run_at: string | null } | null;

@@ -53,18 +53,18 @@ server.registerTool(
   {
     description:
       "Run a service found on ENS. Resolves its run URL from ENS and sends public mzML file URLs. " +
-      "Paid services need payment_tx: the hash of a USDC transfer of the service's price to its ENS " +
-      "address, made by the user's wallet (this tool never pays). Without it, returns payment_required. " +
-      "Returns a report with a summary, payment, input/result hashes and a link to the full result.",
+      "Paid services use x402: this agent checks the 402 request against the service's ENS records " +
+      "(addr, price, payment network and token) and its spending cap, then pays from its own key " +
+      "(AGENT_PRIVATE_KEY). Without a key, returns payment_required. Returns a report with a summary, payment, input/result hashes and a link to the full result.",
     inputSchema: {
       name: z.string().describe("ENS name of the service"),
       file_urls: z.array(z.string().url()).min(1).describe("Public http(s) URLs of .mzML / .mzML.gz files"),
       noise_threshold_percent: z.number().min(0).max(100).optional(),
-      payment_tx: z.string().optional().describe("Hash of the user's payment transaction"),
+      goal: z.string().optional().describe("What the user wants to learn (used by the AI report)"),
     },
   },
-  async ({ name, file_urls, noise_threshold_percent, payment_tx }) =>
-    json(await callService(name, file_urls, noise_threshold_percent, payment_tx)),
+  async ({ name, file_urls, noise_threshold_percent, goal }) =>
+    json(await callService(name, file_urls, noise_threshold_percent, goal)),
 );
 
 await server.connect(new StdioServerTransport());

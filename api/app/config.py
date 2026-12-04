@@ -33,18 +33,32 @@ class Settings:
     mona_concurrency: int = 5
     mona_timeout_seconds: float = 10.0
     default_noise_threshold_percent: float = 2.5
-    # Payments. They are enabled when payee_address is set; otherwise runs are free.
+    # x402 payments. Enabled when payee_address is set; otherwise runs are free.
+    # ENS lives on Ethereum Sepolia; payments settle on Base Sepolia through the
+    # x402 facilitator (the payer signs, the facilitator pays the gas).
     payee_address: str = ""
-    rpc_url: str = "https://ethereum-sepolia-rpc.publicnode.com"
-    chain_id: int = 11155111
-    payment_token: str = "0x240b0316Df57887DBBE58b586508b19e633a14aa"
+    payment_network: str = "eip155:84532"
+    payment_token: str = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    payment_token_name: str = "USDC"
+    payment_token_version: str = "2"
     payment_symbol: str = "USDC"
     payment_decimals: int = 6
+    facilitator_url: str = "https://x402.org/facilitator"
+    # The buyer agent that pays services for users (its own ENS subname).
+    buyer_agent_address: str = ""
+    buyer_agent_label: str = "concierge"
+    buyer_agent_max_per_run: str = "2.00"
+    # Public URL of the web app (the buyer agent's human-facing endpoint).
+    web_url: str = ""
     payments_dir: Path = Path("data/payments")
     # AI-written reports. Any OpenAI-compatible chat API works (Gemini, Groq, OpenRouter, Ollama...).
     ai_api_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     ai_api_key: str = ""
     ai_model: str = ""
+
+    @property
+    def chain_id(self) -> int:
+        return int(self.payment_network.split(":", 1)[1])
 
     @property
     def payments_enabled(self) -> bool:
@@ -75,13 +89,19 @@ def get_settings() -> Settings:
             os.getenv("DEFAULT_NOISE_THRESHOLD_PERCENT", "2.5")
         ),
         payee_address=os.getenv("PAYEE_ADDRESS", "").strip(),
-        rpc_url=os.getenv("RPC_URL", "https://ethereum-sepolia-rpc.publicnode.com"),
-        chain_id=int(os.getenv("CHAIN_ID", "11155111")),
+        payment_network=os.getenv("PAYMENT_NETWORK", "eip155:84532").strip(),
         payment_token=os.getenv(
-            "PAYMENT_TOKEN", "0x240b0316Df57887DBBE58b586508b19e633a14aa"
+            "PAYMENT_TOKEN", "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
         ).strip(),
+        payment_token_name=os.getenv("PAYMENT_TOKEN_NAME", "USDC"),
+        payment_token_version=os.getenv("PAYMENT_TOKEN_VERSION", "2"),
         payment_symbol=os.getenv("PAYMENT_SYMBOL", "USDC"),
         payment_decimals=int(os.getenv("PAYMENT_DECIMALS", "6")),
+        facilitator_url=os.getenv("FACILITATOR_URL", "https://x402.org/facilitator").rstrip("/"),
+        buyer_agent_address=os.getenv("BUYER_AGENT_ADDRESS", "").strip(),
+        buyer_agent_label=os.getenv("BUYER_AGENT_LABEL", "concierge").strip().lower(),
+        buyer_agent_max_per_run=os.getenv("BUYER_AGENT_MAX_PER_RUN", "2.00"),
+        web_url=os.getenv("WEB_URL", "").rstrip("/"),
         payments_dir=Path(os.getenv("PAYMENTS_DIR", "data/payments")),
         ai_api_url=os.getenv(
             "AI_API_URL", "https://generativelanguage.googleapis.com/v1beta/openai"
