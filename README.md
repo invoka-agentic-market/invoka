@@ -28,6 +28,29 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 | `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 | 1.00 USDC |
 
 
+## Sponsor integrations: Uniswap
+
+The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on Base Sepolia. When it is short of the token a service asks for, it **buys exactly the missing amount on Uniswap v3 with ETH, then pays**. Uniswap is part of the payment path, not a side quote.
+
+1. The service answers HTTP 402. The agent checks the request against the service's ENS records ([route.ts#L112](web/src/app/api/run/route.ts#L112)).
+2. [`fundPayment`](web/src/lib/swap.ts#L86) reads the agent's balance of the requested token and decides how much to buy ([`amountToBuy`](web/src/lib/sponsor-chain.ts#L144)).
+3. [`bestExactOutputQuote`](web/src/lib/sponsor-chain.ts#L65) gets a QuoterV2 exact-output quote from every fee tier (0.01%, 0.05%, 0.3%, 1%) at one block, and takes the cheapest pool.
+4. The quote plus 1% slippage must fit the agent's swap cap of 0.0003 ETH ([`maxEthIn`](web/src/lib/sponsor-chain.ts#L151), [cap check](web/src/lib/swap.ts#L123)).
+5. One transaction to SwapRouter02: `multicall(deadline, [exactOutputSingle, refundETH])`, paid in ETH, with the agent as recipient ([`fundingSwapCall`](web/src/lib/sponsor-chain.ts#L159)). It is simulated right before it is sent ([swap.ts#L146](web/src/lib/swap.ts#L146)). The ETH actually spent is read from the pool's `Swap` event ([swap.ts#L169](web/src/lib/swap.ts#L169)).
+6. Only then does the agent sign the x402 payment ([route.ts#L119](web/src/app/api/run/route.ts#L119)). The run's steps and receipt show the swap with a Basescan link ([page.tsx#L1034](web/src/app/page.tsx#L1034)). If any step fails, nothing is paid.
+
+`AGENT_FUNDING=auto` (default) swaps only when the agent is short. `swap` buys the full price before every payment, for a repeatable demo. `off` never swaps. The [sponsors page](https://invoka-iota.vercel.app/sponsors) shows the mode, the live quote, and a recorded swap (`UNISWAP_SWAP_TX`) verified on chain ([`verifySwap`](web/src/lib/sponsor-chain.ts#L99)).
+
+| Contract (Base Sepolia, 84532) | Address |
+| --- | --- |
+| UniswapV3Factory | `0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24` |
+| QuoterV2 | `0xC5290058841028F1614F3A6F0F5816cAd0df5E27` |
+| SwapRouter02 | `0x94cC0AaC535CCDB3C01d6787D6413C739ae12bc4` |
+| WETH | `0x4200000000000000000000000000000000000006` |
+| USDC (Circle, the x402 token) | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+
+The addresses come from the [Uniswap v3 Base deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments) page ([sponsor-chain.ts#L24](web/src/lib/sponsor-chain.ts#L24)). To check the integration without sending anything, run `cd web && node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/uniswap-check.mjs`. It tests the rules, takes a live quote, simulates the exact swap with `eth_call`, and checks the guards. Add `--send` for one real test swap, with no x402 payment. Developer feedback is in [FEEDBACK.md](FEEDBACK.md).
+
 ## How it works
 
 ```

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { formatEther, formatUnits } from "viem";
 import { demoOnly, listServices, serviceEndpoint } from "@/lib/ens";
 import { getSessionAddress } from "@/lib/session";
+import { fundPayment, type Funding } from "@/lib/swap";
 import {
   agent,
   choosePayment,
@@ -28,6 +30,8 @@ interface Step {
  * 1. Find the service by its ENS name; its run URL comes from the ENS records.
  * 2. Ask without paying: a paid service answers 402 + PAYMENT-REQUIRED.
  * 3. Check the request against ENS (addr, token, network, price) and the cap.
+ *    If the agent is short of that token, it buys exactly the missing amount on
+ *    Uniswap first (lib/swap.ts); if that fails, nothing is paid.
  * 4. Sign the payment and send the files with PAYMENT-SIGNATURE.
  * 5. The service settles through the facilitator and returns PAYMENT-RESPONSE.
  */
@@ -95,6 +99,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     send = (headers, probe) => fetch(runUrl, { method: "POST", body: probe ? new FormData() : form, headers });
   }
 
+  let funding: Funding | null = null;
   try {
     // 2. Ask the price (the service answers 402 before reading any file).
     const probe = await send({}, true);
@@ -109,6 +114,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         title: "Checked against ENS",
         detail: `pay ${service.price} to ${service.name} (${option.payTo.slice(0, 8)}…) on ${option.network}; within the ${agent.maxPerRun} USDC cap`,
       });
+      // Uniswap: hold the token before paying with it (exact output, ETH in).
+      const token = { symbol: service.payment?.symbol ?? "USDC", decimals: service.payment?.decimals ?? 6 };
+      funding = await fundPayment(option, token);
+      if (funding) {
+        steps.push({
+          title: "Funded by a Uniswap swap",
+          detail: `${formatEther(BigInt(funding.amountIn))} ETH → ${formatUnits(BigInt(funding.amountOut), token.decimals)} ${token.symbol} (v3 pool, ${funding.fee / 10000}% fee)`,
+          link: funding.link,
+        });
+      }
       paymentHeader = await signPayment(required, option);
       steps.push({ title: `${agent.name} signed the payment`, detail: "EIP-3009 authorization; no gas, no wallet pop-up" });
     } else if (probe.status >= 500) {
@@ -126,7 +141,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       payload = { error: text || "Unexpected non-JSON response." };
     }
     if (!upstream.ok) {
-      return NextResponse.json({ ...payload, steps }, { status: upstream.status });
+      return NextResponse.json({ ...payload, funding, steps }, { status: upstream.status });
     }
     // 5. Settlement proof.
     const settlement = decode<Settlement>(upstream.headers.get("PAYMENT-RESPONSE"));
@@ -137,10 +152,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         link: explorerTx(settlement.network, settlement.transaction),
       });
     }
-    return NextResponse.json({ ...payload, settlement, agent: { name: agent.name, address: agent.address }, steps });
+    return NextResponse.json({ ...payload, settlement, funding, agent: { name: agent.name, address: agent.address }, steps });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : String(err), steps },
+      { error: err instanceof Error ? err.message : String(err), funding, steps },
       { status: 502 },
     );
   }

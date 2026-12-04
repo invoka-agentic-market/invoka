@@ -340,6 +340,8 @@ export default function HomePage() {
   ];
 
   const payStep = runSteps.find((st) => st.title.startsWith("Payment settled"));
+  // Set when the agent first bought the payment token on Uniswap (lib/swap.ts).
+  const fundStep = runSteps.find((st) => st.title.startsWith("Funded by a Uniswap swap"));
   const paymentState: StepState = !isPaid
     ? "skipped"
     : payStep
@@ -796,7 +798,9 @@ export default function HomePage() {
               {isPaid && signedIn && phase === "idle" && (
                 <p className="text-xs text-gray-500">
                   Your agent pays {service?.price} with x402 to the address on this ENS name, after checking the price,
-                  token and chain against the name&apos;s records. No wallet pop-up; nothing is charged if the run fails.
+                  token and chain against the name&apos;s records. If it is short of that token, it first buys exactly
+                  the missing amount on Uniswap with test ETH (at most 0.0003 ETH). No wallet pop-up; nothing is
+                  charged if the run fails.
                 </p>
               )}
 
@@ -809,11 +813,20 @@ export default function HomePage() {
                         state: paymentState,
                         detail:
                           phase === "running" && isPaid
-                            ? `${agentInfo?.name ?? "The agent"} reads ENS, signs the payment, the service verifies it…`
-                            : payStep?.link ? (
-                                <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">
-                                  {payStep.detail} ↗
-                                </a>
+                            ? `${agentInfo?.name ?? "The agent"} reads ENS, tops up on Uniswap if needed, signs the payment, the service verifies it…`
+                            : payStep?.link || fundStep?.link ? (
+                                <span className="flex flex-col gap-0.5">
+                                  {fundStep?.link && (
+                                    <a className="text-pink-300 hover:text-pink-200" href={fundStep.link} target="_blank" rel="noreferrer">
+                                      Funded by a Uniswap swap: {fundStep.detail} ↗
+                                    </a>
+                                  )}
+                                  {payStep?.link && (
+                                    <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">
+                                      {payStep.detail} ↗
+                                    </a>
+                                  )}
+                                </span>
                               ) : undefined,
                       },
                       {
@@ -1012,6 +1025,17 @@ export default function HomePage() {
                         <span className="font-mono">{short(report.payment.from)}</span> ·{" "}
                         <a className="text-blue-400 hover:text-blue-300 font-mono" href={explorerTx(report.payment.tx, report.payment.network)} target="_blank" rel="noreferrer">
                           {short(report.payment.tx)} ↗
+                        </a>
+                      </dd>
+                    </div>
+                  )}
+                  {report.payment && fundStep?.link && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-xs text-gray-500">Funded by a Uniswap swap</dt>
+                      <dd className="text-gray-200">
+                        {fundStep.detail} ·{" "}
+                        <a className="text-pink-300 hover:text-pink-200 font-mono" href={fundStep.link} target="_blank" rel="noreferrer">
+                          {short(fundStep.link.split("/").pop() ?? "")} ↗
                         </a>
                       </dd>
                     </div>
