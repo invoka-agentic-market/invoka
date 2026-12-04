@@ -121,6 +121,14 @@
       "url": "https://sepolia.etherscan.io/tx/0x990f6b57cc3c2678f628bf28d9e98ab16dae0180a8dd10c9fe8c8ee0e452993f",
       "block": "12267563",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:19:04.975Z",
+      "step": "the buyer agent records its last purchase on concierge.labagents.eth, with its own key: setText(concierge.labagents.eth, xyz.invoka.last-purchase)",
+      "hash": "0x407a100ef81abbd2e1a0c4c915f1419ac31b36d71b13d18a853c4d89029cf5f4",
+      "url": "https://sepolia.etherscan.io/tx/0x407a100ef81abbd2e1a0c4c915f1419ac31b36d71b13d18a853c4d89029cf5f4",
+      "block": "12267566",
+      "status": "success"
     }
   ],
   "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",

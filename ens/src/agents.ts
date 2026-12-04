@@ -747,6 +747,12 @@ export interface Purchase {
   at: string;
 }
 
+/** USDC base units as "1.00 USDC", like the price records. */
+export function usdc(units: bigint): string {
+  const [whole, frac = ""] = formatUnits(units, 6).split(".");
+  return `${whole}.${frac.padEnd(2, "0")} USDC`;
+}
+
 /** Parse "1.00 USDC" or "1.00" into USDC base units. */
 export function priceUnits(price: string): bigint | null {
   const m = /^\s*([0-9]+(?:\.[0-9]{1,6})?)/.exec(price);
@@ -770,11 +776,11 @@ export async function checkPurchase(f: Fleet, service: string, tx: Hex): Promise
   if (transfers.length !== 1) problems.push(`expected one USDC transfer from ${f.agent}, found ${transfers.length}`);
   const t = transfers[0];
   if (t && getAddress(t.args.to) !== getAddress(payee)) problems.push(`paid ${t.args.to}, but ${service} is paid at ${payee}`);
-  if (t && t.args.value !== priceUnits(priceRecord)) problems.push(`paid ${formatUnits(t.args.value, 6)} USDC, but ${service} costs ${priceRecord}`);
+  if (t && t.args.value !== priceUnits(priceRecord)) problems.push(`paid ${usdc(t.args.value)}, but ${service} costs ${priceRecord}`);
   return {
     purchase: {
       service,
-      amount: `${formatUnits(t?.args.value ?? 0n, 6)} USDC`,
+      amount: usdc(t?.args.value ?? 0n),
       network: `eip155:${BASE_SEPOLIA}`,
       tx,
       at: new Date(Number(block.timestamp) * 1000).toISOString(),
@@ -796,12 +802,15 @@ export async function agentRecord(f: Fleet, opts: RunOptions & { service?: strin
   if (problems.length) throw new Error("That payment does not match the service's ENS records.");
   console.log(`  payment checked on Base Sepolia: ${purchase.amount} from ${f.agent} for ${service}`);
   const value = JSON.stringify(purchase);
-  const balance = await publicClient.getBalance({ address: f.agent });
+  const [balance, current] = await Promise.all([
+    publicClient.getBalance({ address: f.agent }),
+    readProfile(agentName, { kind: "text", key: LAST_PURCHASE_KEY }),
+  ]);
   await run(
     f,
     {
       title: `the buyer agent records its last purchase on ${agentName}, with its own key`,
-      steps: [{
+      steps: current === value ? [] : [{
         title: `setText(${agentName}, ${LAST_PURCHASE_KEY})`,
         signer: "agent",
         to: f.resolver,
