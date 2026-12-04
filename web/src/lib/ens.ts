@@ -26,6 +26,11 @@ export const SERVICE_KEYS = [
 export const ensChain = process.env.ENS_CHAIN === "mainnet" ? mainnet : sepolia;
 export const parentName = (process.env.ENS_PARENT_NAME || "invoka.eth").toLowerCase();
 export const apiUrl = (process.env.API_URL || "http://localhost:8000").replace(/\/+$/, "");
+/**
+ * USE_LOCAL_API=1 (local only, ignored on Vercel): service calls go to API_URL even though the
+ * ENS records name the hosted endpoints. Price, payee and network are still checked against ENS.
+ */
+const useLocalApi = process.env.USE_LOCAL_API === "1" && process.env.VERCEL !== "1";
 /** Demo mode (bundled sample only, no payments) is opt-in, also on Vercel. */
 export const demoOnly = process.env.INVOKA_DEMO_ONLY === "1";
 /** Hosted on Vercel: files go to private Blob storage first (Vercel caps request bodies at ~4.5 MB). */
@@ -41,7 +46,19 @@ function publicOrigin(): string {
 
 export function serviceEndpoint(value: string | null | undefined, path: string): string | null {
   if (!value) return null;
-  if (!demoOnly) return /^https?:\/\//.test(value) ? value : null;
+  if (!demoOnly) {
+    if (!/^https?:\/\//.test(value)) return null;
+    // Local testing: send the call to the local API (API_URL) instead of the hosted one that ENS names.
+    // The hosted API refuses uploads over 4.5 MB, and local runs should hit local code anyway.
+    if (useLocalApi) {
+      try {
+        if (new URL(value).pathname === path) return `${apiUrl}${path}`;
+      } catch {
+        return null;
+      }
+    }
+    return value;
+  }
   try {
     const candidate = new URL(value);
     if (candidate.origin !== publicOrigin() || candidate.pathname !== path
