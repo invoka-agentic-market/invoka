@@ -11,6 +11,13 @@
     "find-services": "tsx src/cli.ts find",
     "describe": "tsx src/cli.ts describe",
     "run-service": "tsx src/cli.ts run",
+    "snapshot": "tsx src/cli.ts snapshot",
+    "subnames": "tsx src/cli.ts subnames",
+    "erc8004": "tsx src/cli.ts erc8004",
+    "standards": "tsx src/cli.ts standards",
+    "delegate": "tsx src/cli.ts delegate",
+    "agent-record": "tsx src/cli.ts agent-record",
+    "verify": "tsx src/cli.ts verify",
     "mcp": "tsx src/mcp.ts",
     "typecheck": "tsc --noEmit"
   },
