@@ -124,8 +124,10 @@ export function ForecastMock() {
   const forecast: [number, number][] = [];
   const upper: [number, number][] = [];
   const lower: [number, number][] = [];
+  const trend = (i: number) => 40 + i * 0.6 + 8 * Math.sin(i / 3.2);
+  const offset = value(split) - trend(split); // start the forecast at the last observed point
   for (let i = split; i <= n; i++) {
-    const mean = 40 + i * 0.6 + 8 * Math.sin(i / 3.2);
+    const mean = trend(i) + offset * Math.exp(-(i - split) / 3);
     const spread = 2 + (i - split) * 0.9;
     forecast.push([sx(i, 0, n), sy(mean, min, max)]);
     upper.push([sx(i, 0, n), sy(mean + spread, min, max)]);
