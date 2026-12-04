@@ -17,7 +17,7 @@ from typing import Any
 from app.config import Settings
 from app.payments import X402_VERSION, accepts
 from app.gcms import analyze_gcms_files
-from app.mona import identify_top_peaks
+from app.library import identify_peaks, library_info
 
 # Prefix for our own ENS text record keys (reverse-domain style).
 # Change it together with the project name.
@@ -25,7 +25,12 @@ RECORD_PREFIX = "xyz.invoka"
 DEMO_LABEL = "gcms-profile"
 
 _APP_DIR = Path(__file__).resolve().parent
-_CODE_FILES = ("gcms.py", "comparison.py", "mona.py", "services.py")
+# The library sidecar holds the spectral library file's sha256 (library.py refuses a file that
+# does not match it), so this hash also pins the library version.
+_CODE_FILES = (
+    "gcms.py", "comparison.py", "mona.py", "services.py", "library.py",
+    "spectral_library/gcms_ei_library.json",
+)
 
 
 @dataclass(frozen=True)
@@ -58,7 +63,7 @@ SERVICES: dict[str, Service] = {
             title="GC-MS compound identification",
             description=(
                 "Detects peaks in one GC-MS run and matches their mass spectra "
-                "against the MassBank of North America (MoNA) library."
+                "against a local copy of the MassBank of North America (MoNA) GC-MS library."
             ),
             min_files=1,
             max_files=1,
@@ -309,9 +314,10 @@ async def run_service(
 
     results = output["results"]
     if service.identify:
-        results["library_matches"] = await identify_top_peaks(
+        results["library_matches"] = await identify_peaks(
             results.get("top_spectra_data") or [], settings
         )
+        results["spectral_library"] = library_info()
     else:
         results["library_matches"] = []
     return output

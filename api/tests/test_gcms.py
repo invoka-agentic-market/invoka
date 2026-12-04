@@ -281,6 +281,10 @@ class MonaClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(matches[0]["match_name"], "Limonene")
         self.assertAlmostEqual(matches[0]["similarity_score"], 0.912)
         self.assertEqual(len(matches[0]["library_spectrum"]), 2)
+        self.assertEqual(matches[0]["match_score"], 912)
+        self.assertIsNone(matches[0]["reverse_score"])
+        self.assertEqual(matches[0]["library_source"], "MoNA online similarity search")
+        self.assertEqual(matches[0]["alternatives"], [])
 
 
 if __name__ == "__main__":

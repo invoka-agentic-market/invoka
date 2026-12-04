@@ -24,7 +24,7 @@ Any service can be published this way. The first ones analyse GC-MS data (`.mzML
 | ENS name | What it does | Files | Price |
 | --- | --- | --- | --- |
 | `gcms-profile.invoka.eth` | Finds and integrates peaks; returns a peak table (retention time, area %) | 1 | 0.50 USDC |
-| `gcms-identify.invoka.eth` | Peaks + compound identification against the MoNA spectral library | 1 | 1.00 USDC |
+| `gcms-identify.invoka.eth` | Peaks + compound identification against a local copy of the MoNA GC-MS library | 1 | 1.00 USDC |
 | `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 | 1.00 USDC |
 
 ### How a GC-MS run is processed
@@ -35,7 +35,8 @@ The steps follow what GC-MS data-analysis software does ([api/app/gcms.py](api/a
 2. **Light smoothing.** The Savitzky-Golay window covers about 2 s on each side of each point. Runs with one scan every 3 s are not smoothed, so their peaks keep their shape.
 3. **Baseline.** A morphological opening over 60 s follows column bleed and drift under the peaks.
 4. **Peaks.** A peak must rise above the baseline by at least 5 × the noise (S/N ≥ 5) and by the noise-threshold % of the tallest peak. Its integration ends on the baseline (B) or in a valley shared with a neighbour (V). The table gives type (BB, BV, VV…), width at half height, height and area above the baseline, area % and S/N. Apex times are refined with a parabola through the top three scans.
-5. **Spectra.** Each peak's spectrum is its apex scan minus the scans where its integration starts and ends, which removes bleed and background ions. It is binned to nominal mass, then matched against MoNA for `gcms-identify`.
+5. **Spectra.** Each peak's spectrum is its apex scan minus the scans where its integration starts and ends, which removes bleed and background ions. It is binned to nominal mass.
+6. **Identification** (`gcms-identify`). Each spectrum is searched in a local copy of the public GC-MS (electron ionization) spectra of [MassBank of North America](https://mona.fiehnlab.ucdavis.edu/downloads) (MoNA), downloaded on December 4, 2026: 15,538 spectra from MassBank, HMDB, FiehnLib, NIST plant metabolites and others, in [api/app/spectral_library](api/app/spectral_library). The search works like NIST MS Search: heavier ions count more (m/z³ × intensity^0.6), and the score from 0 to 1000 combines the dot product with the intensity ratios of neighbouring ions (Stein & Scott, 1994). A hit must share at least 3 ions with the peak and score at least 700. Each match lists the compound, its InChIKey and formula, the reverse score (only the library spectrum's ions), the library record and up to 4 other candidates. The search takes milliseconds and needs no network. Spectra with fewer than 3 ions are skipped. Results depend on the library: compounds that are not in it cannot be found, and spectra from other ionization modes (CI, ESI, negative ions) will not match. The library file's SHA-256 is in its sidecar JSON, which is part of the published code hash. `MONA_ONLINE=1` also asks MoNA's online search about peaks the local library could not name. To rebuild the library, run [api/scripts/build_library.py](api/scripts/build_library.py).
 
 
 ## Sponsor integrations: Uniswap
