@@ -116,11 +116,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       });
       // Uniswap: hold the token before paying with it (exact output, ETH in).
       const token = { symbol: service.payment?.symbol ?? "USDC", decimals: service.payment?.decimals ?? 6 };
-      funding = await fundPayment(option, token);
+      funding = await fundPayment(option, token, (text) => steps.push({ title: "No Uniswap swap", detail: text }));
       if (funding) {
+        const api = funding.apiQuote
+          ? `; Trading API quoted ${formatEther(BigInt(funding.apiQuote.amountIn))} ETH`
+          : "";
         steps.push({
           title: "Funded by a Uniswap swap",
-          detail: `${formatEther(BigInt(funding.amountIn))} ETH → ${formatUnits(BigInt(funding.amountOut), token.decimals)} ${token.symbol} (v3 pool, ${funding.fee / 10000}% fee)`,
+          detail: `${formatEther(BigInt(funding.amountIn))} ETH → ${formatUnits(BigInt(funding.amountOut), token.decimals)} ${token.symbol} (v3 pool, ${funding.fee / 10000}% fee${api})`,
           link: funding.link,
         });
       }

@@ -81,6 +81,79 @@ export async function bestExactOutputQuote(tokenOut: Address, amountOut: bigint)
   return best;
 }
 
+/** The Uniswap Trading API (https://developers.uniswap.org). Optional: used only when UNISWAP_API_KEY is set. */
+export const TRADING_API = "https://trade-api.gateway.uniswap.org/v1";
+const NATIVE_ETH = "0x0000000000000000000000000000000000000000";
+
+export interface TradingApiQuote {
+  requestId: string;
+  routing: string;
+  /** Wei of ETH the API's best route takes for the exact output. */
+  amountIn: string;
+  amountOut: string;
+  routeString: string | null;
+  blockNumber: string | null;
+  gasFeeUSD: string | null;
+}
+
+/**
+ * A second, independent price for the same purchase: the Trading API's exact-output quote,
+ * native ETH in, routed over v2/v3/v4 (no UniswapX, so no smart wallet is needed). Read-only.
+ * Returns null when no API key is set; throws when the API refuses or answers badly.
+ */
+export async function tradingApiQuote(
+  tokenOut: Address,
+  amountOut: bigint,
+  swapper: Address,
+  apiKey: string | undefined = process.env.UNISWAP_API_KEY,
+): Promise<TradingApiQuote | null> {
+  const key = (apiKey ?? "").trim();
+  if (!key) return null;
+  const response = await fetch(`${TRADING_API}/quote`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      "x-api-key": key,
+      "x-agent-info": JSON.stringify({ decision_origin: "autonomous", integration_name: "invoka-buyer-agent" }),
+    },
+    body: JSON.stringify({
+      type: "EXACT_OUTPUT",
+      amount: amountOut.toString(),
+      tokenInChainId: labChain.id,
+      tokenOutChainId: labChain.id,
+      tokenIn: NATIVE_ETH,
+      tokenOut,
+      swapper,
+      routingPreference: "BEST_PRICE",
+      protocols: ["V2", "V3", "V4"],
+    }),
+    signal: AbortSignal.timeout(6000),
+    cache: "no-store",
+  });
+  const body = await response.json().catch(() => null) as {
+    requestId?: string; routing?: string; errorCode?: string; detail?: string;
+    quote?: { input?: { amount?: string }; output?: { amount?: string }; routeString?: string; blockNumber?: string; gasFeeUSD?: string };
+  } | null;
+  if (!response.ok) {
+    throw new Error(`Trading API HTTP ${response.status}${body?.errorCode ? ` ${body.errorCode}` : ""}${body?.detail ? `: ${String(body.detail).slice(0, 160)}` : ""}`);
+  }
+  const amountIn = body?.quote?.input?.amount;
+  const out = body?.quote?.output?.amount;
+  if (!amountIn || !/^[0-9]+$/.test(amountIn) || !out || !/^[0-9]+$/.test(out)) {
+    throw new Error(`Trading API returned no usable ${body?.routing ?? ""} quote.`.replace("  ", " "));
+  }
+  return {
+    requestId: body?.requestId ?? "",
+    routing: body?.routing ?? "CLASSIC",
+    amountIn,
+    amountOut: out,
+    routeString: body?.quote?.routeString ?? null,
+    blockNumber: body?.quote?.blockNumber ?? null,
+    gasFeeUSD: body?.quote?.gasFeeUSD ?? null,
+  };
+}
+
 /** Read-only quote for the fixed 0.50 USDC sample job (the /sponsors page and /api/sponsors). */
 export async function quoteAnalysis() {
   const best = await bestExactOutputQuote(USDC, ANALYSIS_PRICE);

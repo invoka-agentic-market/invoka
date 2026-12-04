@@ -1,0 +1,46 @@
+{
+  "network": {
+    "name": "base-sepolia",
+    "chainId": 84532,
+    "explorer": "https://sepolia.basescan.org"
+  },
+  "official": {
+    "source": "https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments",
+    "factory": "0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24",
+    "quoterV2": "0xC5290058841028F1614F3A6F0F5816cAd0df5E27",
+    "swapRouter02": "0x94cC0AaC535CCDB3C01d6787D6413C739ae12bc4",
+    "weth": "0x4200000000000000000000000000000000000006",
+    "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+  },
+  "agent": {
+    "name": "concierge.labagents.eth",
+    "address": "0xa888841a5eF670Fe103BD050a6386800daAA8A94"
+  },
+  "txs": [
+    {
+      "step": "funding-swap",
+      "what": "Buyer agent buys exactly 0.50 USDC with ETH through fundPayment (scripts/uniswap-check.mjs --send): SwapRouter02.multicall(deadline, [exactOutputSingle, refundETH]). No x402 payment in this tx.",
+      "chainId": 84532,
+      "hash": "0x8a360f84579f4800b062d78e5d12244efaf802082fcf97487700d1e68a65b80b",
+      "from": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "to": "0x94cC0AaC535CCDB3C01d6787D6413C739ae12bc4",
+      "status": "success",
+      "block": 67336390,
+      "time": "2026-12-04T12:59:06Z",
+      "quoteBlock": 67336380,
+      "pool": "0x46880b404CD35c165EDdefF7421019F8dD25F4Ad",
+      "fee": 3000,
+      "usdcOut": "500000",
+      "ethQuotedWei": "122242439915937",
+      "ethSentWei": "123464864315097",
+      "ethSpentWei": "122242439915937",
+      "gasUsed": "128535",
+      "verifySwap": "accepted: official v3 pool for WETH/USDC, 0.3% fee, sent by the agent",
+      "explorer": "https://sepolia.basescan.org/tx/0x8a360f84579f4800b062d78e5d12244efaf802082fcf97487700d1e68a65b80b"
+    }
+  ],
+  "notes": [
+    "A first --send attempt a few minutes earlier stopped with 'HTTP request failed' from the public RPC before anything was broadcast (the agent's nonce stayed at 2). swap.ts now falls back to a second public RPC.",
+    "The QuoterV2 quote and the ETH the pool took were the same: 0.000122242439915937 ETH. 1% slippage was sent and refunded in the same tx."
+  ]
+}

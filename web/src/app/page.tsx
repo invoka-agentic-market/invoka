@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatEther, formatUnits } from "viem";
 import { useConnection } from "wagmi";
 import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
@@ -77,6 +78,10 @@ interface AgentInfo {
   symbol?: string;
   network?: string;
   maxPerRun?: string;
+  /** AGENT_FUNDING: when the agent buys the payment token on Uniswap before paying. */
+  funding?: "auto" | "swap" | "off";
+  /** The recorded Uniswap funding swap (UNISWAP_SWAP_TX), verified on chain. */
+  fundingSwap?: { hash: string; ethInWei: string; tokenOutUnits: string; block: string } | null;
 }
 
 interface RunStep {
@@ -342,6 +347,8 @@ export default function HomePage() {
   const payStep = runSteps.find((st) => st.title.startsWith("Payment settled"));
   // Set when the agent first bought the payment token on Uniswap (lib/swap.ts).
   const fundStep = runSteps.find((st) => st.title.startsWith("Funded by a Uniswap swap"));
+  // Set when the agent decided not to swap (for example it already held the USDC).
+  const noSwapStep = runSteps.find((st) => st.title === "No Uniswap swap");
   // Set when the agent wrote the purchase to its own ENS name (delegated record, AGENT_ENS_UPDATES=1).
   const ensStep = runSteps.find((st) => st.title.includes("recorded the purchase on its ENS name"));
   const paymentState: StepState = !isPaid
@@ -744,12 +751,37 @@ export default function HomePage() {
                   <dd className="text-right text-gray-200">{agentInfo.maxPerRun} USDC</dd>
                   <dt className="text-gray-500">Address</dt>
                   <dd className="text-right font-mono text-gray-400">{short(agentInfo.address)}</dd>
+                  {agentInfo.funding && (
+                    <>
+                      <dt className="text-gray-500">Uniswap funding</dt>
+                      <dd className="text-right text-gray-200">
+                        {agentInfo.funding === "swap" ? "every run" : agentInfo.funding === "off" ? "off" : "when short"}
+                      </dd>
+                    </>
+                  )}
+                  {agentInfo.fundingSwap && (
+                    <>
+                      <dt className="text-gray-500">Swap on Uniswap</dt>
+                      <dd className="text-right">
+                        <a
+                          className="text-pink-300 hover:text-pink-200"
+                          href={`https://sepolia.basescan.org/tx/${agentInfo.fundingSwap.hash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {Number(formatEther(BigInt(agentInfo.fundingSwap.ethInWei))).toFixed(6)} ETH →{" "}
+                          {formatUnits(BigInt(agentInfo.fundingSwap.tokenOutUnits), 6)} USDC ↗
+                        </a>
+                      </dd>
+                    </>
+                  )}
                 </dl>
               ) : (
                 <p className="text-xs text-gray-400">Set AGENT_PRIVATE_KEY in web/.env to let the agent pay services.</p>
               )}
               <p className="text-[11px] text-gray-500">
-                Pays services with x402 after checking their ENS records. It never pays more than its limit.
+                Pays services with x402 after checking their ENS records. It never pays more than its limit. It can
+                first buy the USDC it needs on Uniswap with ETH.
               </p>
             </Card>
 
@@ -822,6 +854,9 @@ export default function HomePage() {
                                     <a className="text-pink-300 hover:text-pink-200" href={fundStep.link} target="_blank" rel="noreferrer">
                                       Funded by a Uniswap swap: {fundStep.detail} ↗
                                     </a>
+                                  )}
+                                  {!fundStep && noSwapStep && (
+                                    <span className="text-gray-400">No Uniswap swap: {noSwapStep.detail}</span>
                                   )}
                                   {payStep?.link && (
                                     <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">

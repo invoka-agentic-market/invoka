@@ -52,12 +52,22 @@ export default async function SponsorStatus() {
                 ? "Before each payment the agent buys exactly the price in USDC with ETH (exact output)."
                 : "If the agent is short of USDC, it buys exactly the missing amount with ETH before paying (exact output)."}
           </p>
-          {swap && (
-            <p className="text-sm text-gray-300">
-              Recorded swap: {formatEther(BigInt(swap.ethInWei))} ETH → {formatUnits(BigInt(swap.tokenOutUnits), 6)} USDC{" "}
-              <a href={`${explorer}/tx/${swap.hash}`} className="text-blue-300 hover:underline">on Basescan</a>
-            </p>
-          )}
+          {swap ? (
+            <div className="space-y-1 rounded-lg border border-pink-900 bg-pink-950/30 p-3">
+              <div className="text-xs font-semibold uppercase tracking-wide text-pink-300">Swap verified on chain</div>
+              <p className="text-sm text-gray-200">
+                {swap.byAgent ? "The buyer agent" : "A wallet"} paid {formatEther(BigInt(swap.ethInWei))} ETH for exactly{" "}
+                {formatUnits(BigInt(swap.tokenOutUnits), 6)} USDC through SwapRouter02 (v3 pool, {swap.fee / 10000}% fee),
+                block {swap.block}.
+              </p>
+              <div className="flex flex-wrap gap-3 text-sm text-pink-300">
+                <a href={`${explorer}/tx/${swap.hash}`} className="hover:underline">Swap tx on Basescan</a>
+                <a href={`${explorer}/address/${swap.pool}`} className="hover:underline">Pool</a>
+              </div>
+            </div>
+          ) : uniswap.swapUnverified ? (
+            <p className="text-sm text-amber-300">The recorded swap (UNISWAP_SWAP_TX) could not be verified on chain right now.</p>
+          ) : null}
           {quote ? (
             <>
               <p className="text-sm text-gray-300">
@@ -72,6 +82,14 @@ export default async function SponsorStatus() {
               </div>
             </>
           ) : <p className="text-sm text-gray-300">A live Base Sepolia quote is temporarily unavailable.</p>}
+          {uniswap.tradingApi.quote ? (
+            <p className="text-sm text-gray-300">
+              Uniswap Trading API, same purchase: {formatEther(BigInt(uniswap.tradingApi.quote.amountIn))} ETH
+              {uniswap.tradingApi.quote.routeString ? ` (${uniswap.tradingApi.quote.routeString})` : ""}.
+            </p>
+          ) : uniswap.tradingApi.configured ? (
+            <p className="text-sm text-gray-400">Uniswap Trading API quote unavailable right now.</p>
+          ) : null}
         </section>
         <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
           <h2 className="font-semibold">ParticleCS · Governance evidence</h2>

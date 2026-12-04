@@ -6,6 +6,7 @@
 //
 // Without --send it runs the funding rules, a live quote, an eth_call simulation of the exact
 // swap transaction and the guard paths of fundPayment. Nothing is sent and nothing is paid.
+// With UNISWAP_API_KEY set it also prints the Uniswap Trading API quote for the same purchase.
 // --send buys --usdc (default 0.50) USDC for the agent through fundPayment, the same code the
 // app runs before an x402 payment. It makes no x402 payment.
 // The key comes from the environment (AGENT_PRIVATE_KEY) and is never printed. Needs Node 22.18+.
@@ -17,7 +18,7 @@ import { privateKeyToAccount } from "viem/accounts";
 register("./ts-paths.mjs", import.meta.url);
 const {
   amountToBuy, bestExactOutputQuote, erc20Abi, fundingMode, fundingSwapCall, labClient, maxEthIn, MAX_FUNDING_WEI,
-  routerAbi, SLIPPAGE_BPS, UNISWAP, USDC,
+  routerAbi, SLIPPAGE_BPS, tradingApiQuote, UNISWAP, USDC,
 } = await import("../src/lib/sponsor-chain.ts");
 const { fundPayment, FundingError, FUNDING_NETWORK } = await import("../src/lib/swap.ts");
 
@@ -66,6 +67,20 @@ const maxIn = maxEthIn(quote.amountIn);
 console.log(`✓ quote at block ${quote.block}: ${formatUnits(usdcAmount, 6)} USDC costs ${formatEther(quote.amountIn)} ETH ` +
   `(pool ${quote.pool}, fee ${quote.fee / 10000}%); sends at most ${formatEther(maxIn)} ETH, cap ${formatEther(MAX_FUNDING_WEI)}`);
 assert.ok(maxIn <= MAX_FUNDING_WEI, "quote plus slippage must fit the cap");
+
+// 3b. Optional: the Uniswap Trading API's quote for the same purchase (needs UNISWAP_API_KEY; read-only).
+assert.equal(await tradingApiQuote(USDC, usdcAmount, agent, ""), null, "no key, no API call");
+if (process.env.UNISWAP_API_KEY?.trim()) {
+  try {
+    const api = await tradingApiQuote(USDC, usdcAmount, agent);
+    console.log(`✓ Trading API (${api.routing}): ${formatEther(BigInt(api.amountIn))} ETH for ${formatUnits(BigInt(api.amountOut), 6)} USDC` +
+      `${api.routeString ? ` via ${api.routeString}` : ""}, block ${api.blockNumber ?? "?"}, request ${api.requestId}`);
+  } catch (err) {
+    console.log(`✗ Trading API quote failed (the swap does not depend on it): ${err.message}`);
+  }
+} else {
+  console.log("  Trading API quote skipped: set UNISWAP_API_KEY to compare it with QuoterV2");
+}
 
 // 4. Simulate the exact transaction the agent would send (eth_call: nothing is sent).
 const [eth, usdc] = await Promise.all([
