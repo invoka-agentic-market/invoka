@@ -97,6 +97,14 @@
       "url": "https://sepolia.etherscan.io/tx/0x798794f457e299feeb5fda95289dfbf16faa5e794e890989ab31381776dd2e9d",
       "block": "12267555",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T05:17:17.705Z",
+      "step": "ENSIP-25 / ENSIP-31 records on 0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A: resolver multicall: 10 new records (ENSIP-25 links, ENSIP-31 payment preference, Base Sepolia address)",
+      "hash": "0x89a2f2fe136536ffe00a1c1e4340a16b245b5e4f2e9df18fd487e443b13a1e5f",
+      "url": "https://sepolia.etherscan.io/tx/0x89a2f2fe136536ffe00a1c1e4340a16b245b5e4f2e9df18fd487e443b13a1e5f",
+      "block": "12267558",
+      "status": "success"
     }
   ],
   "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",
