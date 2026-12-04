@@ -49,7 +49,8 @@ export const PlotlyChart: React.FC<PlotlyChartProps> = ({
   plotClickRef.current = onPlotClick;
 
   // Any click in the plotting area (not only near a data point), converted to data coordinates.
-  // Capture phase: Plotly's drag layer handles the mouse events itself.
+  // The press is caught on the chart; the release on the window, because Plotly covers the page
+  // with its own drag layer while the button is down (the release never reaches the chart).
   useEffect(() => {
     const el = containerRef.current as ClickableElement | null;
     if (!el) return;
@@ -74,10 +75,10 @@ export const PlotlyChart: React.FC<PlotlyChartProps> = ({
       if (Number.isFinite(x)) plotClickRef.current(x, y);
     };
     el.addEventListener("mousedown", onDown, true);
-    el.addEventListener("mouseup", onUp, true);
+    window.addEventListener("mouseup", onUp, true);
     return () => {
       el.removeEventListener("mousedown", onDown, true);
-      el.removeEventListener("mouseup", onUp, true);
+      window.removeEventListener("mouseup", onUp, true);
     };
   }, []);
 

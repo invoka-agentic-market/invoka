@@ -415,7 +415,9 @@ export const ChromatogramPlot: React.FC<ChromatogramPlotProps> = ({
     if (n != null) onSelectPeak(idx, n);
   };
   const handleClick = (point: ChartClick) => {
-    if (!onSelectPeak || singleView || multiMode === "difference") return;
+    if (!onSelectPeak || multiMode === "difference") return;
+    // Single view: hover follows the time axis, so Plotly reports the trace point under the click.
+    if (singleView) return handlePlotClick(point.x);
     const idx = point.curveNumber;
     const sample = samples[idx];
     if (!sample) return;

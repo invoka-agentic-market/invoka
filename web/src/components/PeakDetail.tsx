@@ -266,7 +266,7 @@ export const PeakDetail: React.FC<PeakDetailProps> = ({ sample, peakNumber, matc
         title: { text: "Abundance" }, range: [yMin - (yMax - yMin) * 0.05, yMax + (yMax - yMin) * 0.12],
         showgrid: false, ticks: "outside", showline: true, linecolor: "#111827", tickformat: "~s",
       },
-      paper_bgcolor: "white", plot_bgcolor: "white", margin: { l: 55, r: 10, t: 35, b: 42 }, hovermode: "closest",
+      paper_bgcolor: "white", plot_bgcolor: "white", margin: { l: 55, r: 10, t: 35, b: 42 }, hovermode: "x",
     };
     return { data, layout };
   }, [peak, peaks, peakNumber, sample]);
@@ -315,6 +315,12 @@ export const PeakDetail: React.FC<PeakDetailProps> = ({ sample, peakNumber, matc
   if (!peak) {
     return <div className="bg-gray-900 border border-gray-700 rounded-lg p-4 text-sm text-gray-400">Click a peak in the chart or the table.</div>;
   }
+
+  // A click in the zoom on a neighbouring peak switches to it.
+  const pickAt = (x: number) => {
+    const hit = peaks.find((p) => x >= p.rt_start_min && x <= p.rt_end_min);
+    if (hit && hit.peak_number !== peakNumber) onSelect(hit.peak_number);
+  };
 
   const prev = index > 0 ? peaks[index - 1] : undefined;
   const next = index < peaks.length - 1 ? peaks[index + 1] : undefined;
@@ -367,10 +373,8 @@ export const PeakDetail: React.FC<PeakDetailProps> = ({ sample, peakNumber, matc
               data={zoom.data}
               layout={zoom.layout}
               className="w-full h-72"
-              onPlotClick={(x) => {
-                const hit = peaks.find((p) => x >= p.rt_start_min && x <= p.rt_end_min);
-                if (hit && hit.peak_number !== peakNumber) onSelect(hit.peak_number);
-              }}
+              onPlotClick={pickAt}
+              onPointClick={(point) => pickAt(point.x)}
             />
           ) : (
             <div className="h-72 flex items-center justify-center text-sm text-gray-500">No chromatogram data.</div>
