@@ -3,9 +3,8 @@
  *   name → ENSv2 registry and resolver → records → live endpoints → code hash
  *        → ERC-8004 identity (ENSIP-25, both directions) → payment (ENSIP-31, x402 receipt)
  */
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
 import { encodeFunctionData, getAddress, zeroAddress, type Hex } from "viem";
+import { a2aQuote, jsonRpcUrl } from "./a2a.js";
 import { ethRegistryAbi, identityRegistryAbi, permissionedResolverAbi, universalResolverAbi, userRegistryAbi } from "./abis.js";
 import {
   AGENTS_KEY,
@@ -13,6 +12,7 @@ import {
   USDC_BASE_SEPOLIA,
   checkPurchase,
   decodeAgentUri,
+  localCodeHash,
   type Fleet,
 } from "./agents.js";
 import { CODE_KEY, ERC8004_SEPOLIA, PAYMENT_KEY, PRICE_KEY, SEPOLIA_V2, explorerTx, publicClient } from "./config.js";
@@ -27,19 +27,6 @@ import {
   parseInteropList,
   readProfile,
 } from "./v2.js";
-
-/** Files hashed into xyz.invoka.code (api/app/services.py, _CODE_FILES). */
-const CODE_FILES = ["gcms.py", "comparison.py", "mona.py", "services.py"];
-
-function localCodeHash(dir = "../api/app"): string | null {
-  if (!CODE_FILES.every((f) => existsSync(`${dir}/${f}`))) return null;
-  const digest = createHash("sha256");
-  for (const f of CODE_FILES) {
-    digest.update(f);
-    digest.update(readFileSync(`${dir}/${f}`));
-  }
-  return digest.digest("hex");
-}
 
 const encodeSetText = (key: string) =>
   encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: ["0x", key, ""] });
@@ -125,6 +112,18 @@ export async function verify(f: Fleet, only: string[]): Promise<void> {
     for (const key of ["agent-endpoint[web]", "agent-endpoint[mcp]", "agent-endpoint[a2a]"]) {
       const url = await readProfile(name, { kind: "text", key });
       if (!url) continue;
+      if (key === "agent-endpoint[a2a]") {
+        // The agent card names this ENS name, and its A2A endpoint quotes the price ENS publishes.
+        try {
+          const { card, result } = await a2aQuote(url);
+          const quoted = (result.message?.parts.find((p) => p.data)?.data ?? {}) as { price?: string | null };
+          const price = await readProfile(name, { kind: "text", key: PRICE_KEY });
+          check(card.name === name && (quoted.price ?? "") === price, "A2A agent card and quote match ENS", `${jsonRpcUrl(card)}, ${quoted.price ?? "free"}`);
+        } catch (err) {
+          check(false, "A2A agent card and quote match ENS", err instanceof Error ? err.message : String(err));
+        }
+        continue;
+      }
       const res =
         key === "agent-endpoint[mcp]"
           ? await httpCheck(url, {

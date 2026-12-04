@@ -18,6 +18,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from vercel.blob import BlobError
 
+from app import a2a
 from app.ai_report import MODES, AIModeUnavailable, AIReportError, read_ai_report, write_ai_report
 from app.config import get_settings
 from app.demo import demo_reports, read_demo, run_demo
@@ -145,6 +146,25 @@ async def service_quote(label: str) -> dict[str, Any]:
     """Price and where to pay. `payment` is null when the service is free."""
     service = _service(label)
     return {"service": manifest(service, get_settings())["name"], "payment": payment_info(service, get_settings())}
+
+
+@app.get("/services/{label}/.well-known/agent-card.json")
+async def a2a_agent_card(label: str) -> dict[str, Any]:
+    """A2A Agent Card of one service (published on ENS as agent-endpoint[a2a])."""
+    return a2a.agent_card(_service(label), get_settings())
+
+
+@app.post("/services/{label}/a2a")
+async def a2a_endpoint(
+    label: str, request: Request, a2a_version: Annotated[str | None, Header(alias="A2A-Version")] = None
+) -> JSONResponse:
+    """A2A JSON-RPC: SendMessage (quote, run, x402 payment), GetTask, CancelTask. Also answers 0.3 names."""
+    service = _service(label)
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse(a2a.rpc_error(None, -32700, "Parse error: the body is not JSON."))
+    return JSONResponse(await a2a.handle(service, get_settings(), body, a2a_version))
 
 
 @app.get("/services/{label}/reports")

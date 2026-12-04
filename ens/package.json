@@ -17,6 +17,8 @@
     "standards": "tsx src/cli.ts standards",
     "delegate": "tsx src/cli.ts delegate",
     "agent-record": "tsx src/cli.ts agent-record",
+    "a2a": "tsx src/cli.ts a2a",
+    "a2a-call": "tsx src/cli.ts a2a-call",
     "verify": "tsx src/cli.ts verify",
     "mcp": "tsx src/mcp.ts",
     "typecheck": "tsc --noEmit"

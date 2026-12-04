@@ -62,12 +62,41 @@ Each agent write is about 0.82M gas, around 0.00001 SepoliaETH at today's prices
 
 ## Code hash
 
-`xyz.invoka.code` is the SHA-256 over `gcms.py`, `comparison.py`, `mona.py` and `services.py` in `api/app` (names and contents, in that order). None of the ENS work changed those files, so the published hash still matches (`verify` checks this). If any of them changes, the next deploy serves a new hash. Then run `pnpm publish-records --dry-run` and `pnpm publish-records` to update `xyz.invoka.code` on the three services, and run `verify` again.
+`xyz.invoka.code` is the SHA-256 over `gcms.py`, `comparison.py`, `mona.py` and `services.py` in `api/app` (names and contents, in that order). The A2A work added `agent-endpoint[a2a]` to the record set in `services.py`, so the hash changes from `9a18103d…` to `1730b9a7…` with the next deploy. `pnpm a2a --send` publishes the new hash together with the A2A records (below). If any of those files changes again, run `pnpm publish-records --dry-run` and `pnpm publish-records`, then `verify`.
+
+## A2A
+
+Each service is also an A2A agent. The API serves:
+
+| What | Where |
+| --- | --- |
+| Agent Card (A2A 1.0, readable by 0.3 clients) | `GET /services/{label}/.well-known/agent-card.json` |
+| JSON-RPC endpoint | `POST /services/{label}/a2a` |
+
+- **Spec.** A2A 1.0.0 (`SendMessage`, `GetTask`, `CancelTask`, ProtoJSON enums such as `TASK_STATE_COMPLETED`). The endpoint also accepts the 0.3 names (`message/send`, `tasks/get`, `tasks/cancel`) and answers in the 0.3 shape. The card lists both versions in `supportedInterfaces` and keeps the 0.3 `url` field.
+- **Quote.** A message without files gets a message with the price and the x402 payment requirements.
+- **Run.** A message with file URLs (a data part `{"file_urls": [...]}`, URL or file parts, or URLs in text) creates a task. On a paid service the task waits in `TASK_STATE_INPUT_REQUIRED` with `x402.payment.status: payment-required` and `x402.payment.required` (the A2A x402 extension, v0.2 standalone flow). The client sends the signed payment on the same task as `x402.payment.payload` with `payment-submitted`. The server then takes the same verify, run, settle path as `run-from-urls`. The task completes with the report as an artifact and the receipt in `x402.payment.receipts`. A failed run is not charged, and a rejected payment leaves the task waiting with `payment-failed`.
+- **Free sample.** `gcms-profile` also has a `sample` skill: send `sample` to run the bundled synthetic sample for free.
+- **State.** Tasks finish within the request, so there is no streaming or push. The task id carries the request, so the paid follow-up works on any serverless instance. `GetTask` only knows tasks this instance has handled.
+- **Concierge.** The buyer agent has no card. It only spends its own wallet, so serving it to anyone would let them spend that wallet. It is an A2A client instead: `pnpm a2a-call <name> …` finds the card through `agent-endpoint[a2a]`, gets a quote or runs the service, and pays with x402 after checking the ENS price and payee.
+
+Try it locally (API on `:8000`, run from `ens/`):
+
+```bash
+pnpm a2a-call gcms-profile.labagents.eth --card http://localhost:8000/services/gcms-profile/.well-known/agent-card.json "What does a run cost?"
+pnpm a2a-call gcms-profile.labagents.eth --card http://localhost:8000/services/gcms-profile/.well-known/agent-card.json sample
+pnpm a2a-call gcms-profile.labagents.eth --card http://localhost:8000/services/gcms-profile/.well-known/agent-card.json https://…/run1.mzML
+```
+
+The last command stops at the payment request unless `AGENT_PRIVATE_KEY` is set. After the deploy and `pnpm a2a --send`, drop `--card`: the card is found on ENS.
 
 ## After the next deploy
 
-- **A2A.** Once the API serves an A2A agent card, add `agent-endpoint[a2a]` to the record set the API publishes. Then run `publish-records`, and after it `erc8004 --send`, which adds A2A to the registration files. Until then the record stays unpublished, so no name points to an endpoint that does not exist.
-- **Live paid run.** One paid run on the live site still needs the payments fix to be deployed. With `AGENT_ENS_UPDATES=1`, that run also updates `xyz.invoka.last-purchase`. `verify` then checks the new payment.
+1. **Deploy** this branch, so the live site serves the agent cards and the new code hash.
+2. **Check:** `curl https://invoka-iota.vercel.app/services/gcms-profile/.well-known/agent-card.json`
+3. **Dry run, then send** from `ens/` in a checkout of the deployed commit: `pnpm a2a`, then `pnpm a2a --send`. This sends 4 owner transactions, about 3.9M gas: one resolver `multicall` with `agent-endpoint[a2a]` and `xyz.invoka.code` on the three services, then `setAgentURI` for agents #11577 to #11579, whose files then list the A2A card. `--send` refuses until the live site serves the three cards and this checkout's code hash.
+4. **Verify:** `pnpm verify`. It now also fetches each card and asks for a quote over A2A, which must match the ENS price.
+5. **Live paid run.** With `AGENT_ENS_UPDATES=1`, a paid run also updates `xyz.invoka.last-purchase`, and `verify` checks the new payment. Over A2A: `AGENT_PRIVATE_KEY=… pnpm a2a-call gcms-profile.labagents.eth <public mzML URL>` (0.50 USDC).
 
 ## Undo
 
