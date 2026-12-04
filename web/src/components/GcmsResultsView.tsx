@@ -6,10 +6,108 @@ import { ChromatogramPlot } from "./ChromatogramPlot";
 import { MassSpectraViewer } from "./MassSpectraViewer";
 import { PlotlyChart } from "./PlotlyChart";
 import { SampleComparisonStats } from "./SampleComparisonStats";
-import type { GcmsApiResponse, SampleAnalysis } from "@/types/gcms";
+import { formatPpm, matchScore, pubchemSearchUrl } from "@/lib/identification";
+import type {
+  GcmsApiResponse,
+  LibraryMatchEntry,
+  MassCandidate,
+  MassCandidateEntry,
+  SampleAnalysis,
+} from "@/types/gcms";
 
 interface GcmsResultsViewProps {
   response: GcmsApiResponse;
+}
+
+type TableCandidate = MassCandidate & { assumption: string };
+
+/** First candidate of each ion assumption, then the second of each, and so on. */
+function interleaveCandidates(entries: MassCandidateEntry[]): TableCandidate[] {
+  const out: TableCandidate[] = [];
+  const longest = Math.max(0, ...entries.map((e) => e.candidates.length));
+  for (let i = 0; i < longest; i++) {
+    for (const e of entries) {
+      const c = e.candidates[i];
+      if (c) out.push({ ...c, assumption: e.assumption });
+    }
+  }
+  return out;
+}
+
+function csvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+function MatchCell({ match }: { match: LibraryMatchEntry }) {
+  const name = match.match_name;
+  const alternatives = match.alternatives ?? [];
+  return (
+    <div className="space-y-1">
+      {match.pubchem?.url ? (
+        <a
+          href={match.pubchem.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-cyan-400 hover:text-cyan-300 underline decoration-dotted"
+          title={`PubChem CID ${match.pubchem.cid}${match.pubchem.iupac_name ? ` · ${match.pubchem.iupac_name}` : ""}`}
+        >
+          {name}
+        </a>
+      ) : (
+        <span className="text-cyan-400">{name}</span>
+      )}
+      {alternatives.length > 0 && (
+        <details className="text-xs text-gray-400">
+          <summary className="cursor-pointer select-none hover:text-gray-200">
+            Other hits ({alternatives.length})
+          </summary>
+          <ul className="mt-1 space-y-0.5 pl-2">
+            {alternatives.map((alt, i) => (
+              <li key={`${alt.match_name}-${i}`}>
+                <a
+                  href={pubchemSearchUrl(alt.inchikey || alt.match_name)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-cyan-300"
+                >
+                  {alt.match_name}
+                </a>
+                {alt.formula ? <span className="text-gray-500"> · {alt.formula}</span> : null}
+                {alt.match_score != null ? <span className="text-gray-500"> · {Math.round(alt.match_score)}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function CandidatesCell({ candidates }: { candidates: TableCandidate[] }) {
+  if (candidates.length === 0) return <span className="text-gray-600">—</span>;
+  return (
+    <div className="text-xs space-y-0.5">
+      <div className="text-[10px] uppercase tracking-wide text-amber-400/90">Candidates, not identified</div>
+      <ul className="space-y-0.5">
+        {candidates.slice(0, 3).map((c) => (
+          <li key={`${c.cid}-${c.assumption}`}>
+            <a
+              href={c.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gray-200 hover:text-cyan-300 underline decoration-dotted"
+            >
+              {c.name.length > 60 ? `${c.name.slice(0, 57)}…` : c.name}
+            </a>
+            <span className="text-gray-500">
+              {" "}
+              {c.formula ?? ""} · {c.assumption} · {formatPpm(c.ppm_error)} ppm
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
@@ -50,7 +148,19 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
 
   const [tableSampleIdx, setTableSampleIdx] = useState<number>(0);
   const activeTableSample = samples[tableSampleIdx] ?? samples[0];
-  const hasMonaMatches = libraryMatches.length > 0;
+  const massEntries = results.mass_candidates || [];
+  const hasMatches = libraryMatches.length > 0;
+  // Exact-mass candidates exist only for the first sample of an identify run.
+  const hasCandidates = tableSampleIdx === 0 && massEntries.some((e) => e.candidates.length > 0);
+  const showIdColumns = hasMatches || hasCandidates;
+
+  const candidatesByPeak = useMemo(() => {
+    const byPeak = new Map<number, MassCandidateEntry[]>();
+    for (const entry of massEntries) {
+      byPeak.set(entry.peak_number, [...(byPeak.get(entry.peak_number) ?? []), entry]);
+    }
+    return new Map([...byPeak].map(([peak, entries]) => [peak, interleaveCandidates(entries)]));
+  }, [massEntries]);
 
   const fullQuantReport = useMemo(() => {
     const matchMap = new Map(libraryMatches.map((m) => [m.peak_number, m]));
@@ -58,11 +168,15 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
       const match = tableSampleIdx === 0 ? matchMap.get(peak.peak_number) : undefined;
       return {
         ...peak,
+        match,
         match_name: match?.match_name ?? "N/A",
         similarity_score: match?.similarity_score ?? null,
+        score: matchScore(match),
+        formula: match?.pubchem?.formula ?? match?.formula ?? null,
+        candidates: match || tableSampleIdx !== 0 ? [] : candidatesByPeak.get(peak.peak_number) ?? [],
       };
     });
-  }, [activeTableSample, tableSampleIdx, libraryMatches]);
+  }, [activeTableSample, tableSampleIdx, libraryMatches, candidatesByPeak]);
 
   // Peak table in retention-time order, as GC-MS software lists it.
   const top50Display = useMemo(
@@ -126,11 +240,26 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
   const handleDownloadCsv = () => {
     const headers = [
       "peak_number", "rt_minutes", "peak_type", "width_minutes", "peak_height", "peak_area", "area_percent", "signal_to_noise",
-      ...(hasMonaMatches ? ["match_name", "similarity_score"] : []),
+      ...(showIdColumns
+        ? ["match_name", "formula", "match_score", "similarity_score", "pubchem_cid", "exact_mass_candidates_not_identified"]
+        : []),
     ];
     const rows = top50Display.map((r) => [
       r.peak_number, r.rt_minutes, r.peak_type ?? "", r.width_minutes ?? "", r.peak_height ?? "", r.peak_area, r.area_percent, r.signal_to_noise ?? "",
-      ...(hasMonaMatches ? [`"${String(r.match_name).replace(/"/g, '""')}"`, r.similarity_score ?? ""] : []),
+      ...(showIdColumns
+        ? [
+            csvCell(r.match ? r.match_name : ""),
+            csvCell(r.formula ?? ""),
+            r.score ?? "",
+            r.similarity_score ?? "",
+            r.match?.pubchem?.cid ?? "",
+            csvCell(
+              r.candidates
+                .map((c) => `${c.name} (${c.formula ?? "?"}; ${c.assumption}; ${formatPpm(c.ppm_error)} ppm; CID ${c.cid})`)
+                .join(" | ")
+            ),
+          ]
+        : []),
     ]);
     const csv = [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -292,6 +421,16 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
           )}
         </div>
 
+        {hasCandidates && results.mass_search && (
+          <p className="text-xs text-gray-400">
+            <span className="text-amber-300">Candidates (by exact mass)</span> are PubChem compounds whose mass is
+            within ±{results.mass_search.ppm ?? 5} ppm of a peak&apos;s base-peak ion, read as{" "}
+            {(results.mass_search.assumptions ?? []).join(" or ")} ({results.mass_search.polarity} ions
+            {results.mass_search.polarity_source === "file" ? ", from the file" : ", assumed"}). They are listed only for
+            high-resolution runs and peaks without a library match. The same mass fits many structures, and the base peak
+            may be a fragment: confirm with a standard before naming a compound.
+          </p>
+        )}
         {top50Display.length > 0 ? (
           <div className="overflow-x-auto bg-gray-900 rounded-lg border border-gray-700 max-h-96">
             <table className="min-w-full text-sm text-left text-gray-300">
@@ -305,11 +444,22 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
                   <th className="px-4 py-3">Area</th>
                   <th className="px-4 py-3">Area %</th>
                   {hasPeakShape && <th className="px-4 py-3">S/N</th>}
-                  {hasMonaMatches && (
+                  {showIdColumns && (
                     <>
-                      <th className="px-5 py-3">Putative ID (MoNA)</th>
-                      <th className="px-5 py-3">Score</th>
+                      <th className="px-5 py-3" title="Best spectral library match; the name links to PubChem">
+                        Library match
+                      </th>
+                      <th className="px-4 py-3">Formula</th>
+                      <th className="px-4 py-3" title="Library match score, 0–1000">Score</th>
                     </>
+                  )}
+                  {hasCandidates && (
+                    <th
+                      className="px-5 py-3"
+                      title="PubChem compounds with the exact mass of the base-peak ion, if it is the molecular ion. Not identifications."
+                    >
+                      Candidates (by exact mass)
+                    </th>
                   )}
                 </tr>
               </thead>
@@ -329,22 +479,30 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
                     <td className="px-4 py-3">{peak.peak_area.toExponential(3)}</td>
                     <td className="px-4 py-3">{peak.area_percent.toFixed(2)}%</td>
                     {hasPeakShape && <td className="px-4 py-3">{peak.signal_to_noise != null ? peak.signal_to_noise.toFixed(0) : "—"}</td>}
-                    {hasMonaMatches && (
+                    {showIdColumns && (
                       <>
-                        <td className="px-5 py-3 font-medium text-cyan-400">
-                          {peak.match_name !== "N/A" ? (
-                            peak.match_name
+                        <td className="px-5 py-3 font-medium align-top">
+                          {peak.match ? (
+                            <MatchCell match={peak.match} />
                           ) : (
                             <span className="text-gray-500 italic">Unknown</span>
                           )}
                         </td>
-                        <td className="px-5 py-3">
-                          {peak.similarity_score !== null &&
-                          peak.similarity_score !== undefined
-                            ? peak.similarity_score.toFixed(3)
-                            : "-"}
+                        <td className="px-4 py-3 font-mono text-xs align-top">{peak.formula ?? "—"}</td>
+                        <td
+                          className="px-4 py-3 align-top"
+                          title={
+                            peak.similarity_score != null ? `Similarity ${peak.similarity_score.toFixed(3)}` : undefined
+                          }
+                        >
+                          {peak.score ?? "-"}
                         </td>
                       </>
+                    )}
+                    {hasCandidates && (
+                      <td className="px-5 py-3 align-top min-w-[16rem]">
+                        <CandidatesCell candidates={peak.candidates} />
+                      </td>
                     )}
                   </tr>
                 ))}
@@ -366,6 +524,7 @@ export const GcmsResultsView: React.FC<GcmsResultsViewProps> = ({
         <MassSpectraViewer
           samples={samples}
           libraryMatches={libraryMatches}
+          massCandidates={massEntries}
         />
       </section>
     </div>

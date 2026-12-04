@@ -68,6 +68,7 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 | `AGENT_KEYS_SECRET` | Secret, at least 32 characters (for example `openssl rand -base64 32`). Encrypts the user agents' keys. Use its own value per environment and never change it while agents hold funds: their keys could no longer be read |
 | `ENS_REGISTRAR_KEY` | Secret. The registrar hot wallet `0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC` on Sepolia. It may only register names under `agents.labagents.eth`. Keep it funded with a little SepoliaETH (it stops below 0.0003) |
 | `USER_AGENT_MAX_CAP` | Optional. Highest limit per run for a user's agent, in USDC (default `2.00`) |
+| `PUBCHEM_LOOKUPS` | API only. On by default. `gcms-identify` looks up library matches in PubChem (CID, formula, structure) and searches exact-mass candidates for unmatched peaks of high-resolution runs. Sends only compound names, InChIKeys and masses. `0` turns it off. A PubChem failure never fails a run |
 | `FACILITATOR_FALLBACK_URLS` | API only. Comma-separated x402 facilitators tried after the main one. Default `https://facilitator.payai.network` |
 | `LIBRARY_MIN_SCORE` | API only. `gcms-identify` reports a compound only when its library match score (0 to 1000, like NIST) is at least this. Default `700` |
 | `MONA_ONLINE=1` | API only, optional. Also asks MoNA's online search about peaks the local library could not name. Off by default because MoNA can be slow or down; a MoNA failure never fails a run |

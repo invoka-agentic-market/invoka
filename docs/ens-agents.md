@@ -57,7 +57,7 @@ Keep some SepoliaETH on `0xa888841a5eF670Fe103BD050a6386800daAA8A94`.
 
 ## Code hash
 
-`xyz.invoka.code` is the SHA-256 over `gcms.py`, `comparison.py`, `mona.py`, `services.py`, `library.py` and `spectral_library/gcms_ei_library.json` in `api/app` (names and contents, in that order). The last file is the spectral library's sidecar and holds the library file's SHA-256, so the hash also pins the library version (`library.py` refuses a library file that does not match it). The A2A work added `agent-endpoint[a2a]` to the record set in `services.py`, so the hash changed from `9a18103d…` to `1730b9a7…`. `pnpm a2a --send` published the new hash together with the A2A records on December 4, after the live site served it. If any of those files changes again, run `pnpm publish-records --dry-run` and `pnpm publish-records`, then `verify`.
+`xyz.invoka.code` is the SHA-256 over `gcms.py`, `comparison.py`, `mona.py`, `pubchem.py`, `services.py`, `library.py` and `spectral_library/gcms_ei_library.json` in `api/app` (names and contents, in that order). The last file is the spectral library's sidecar and holds the library file's SHA-256, so the hash also pins the library version (`library.py` refuses a library file that does not match it). The A2A work added `agent-endpoint[a2a]` to the record set in `services.py`, so the hash changed from `9a18103d…` to `1730b9a7…`. `pnpm a2a --send` published the new hash together with the A2A records on December 4, after the live site served it. If any of those files changes again, run `pnpm publish-records --dry-run` and `pnpm publish-records`, then `verify`.
 
 ## A2A
 

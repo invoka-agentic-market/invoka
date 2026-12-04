@@ -106,7 +106,7 @@ class IdentifyWithoutNetworkTests(unittest.IsolatedAsyncioTestCase):
             rt = np.arange(0.0, 240.0, 0.5)
             _write_synthetic_mzml(path, rt, [(120.0, 3.0, 50000.0, [(float(m), i / 100.0) for m, i in TOLUENE])])
             for online in (False, True):
-                settings = Settings(mona_online=online, mona_api_url="https://mona.invalid/search", mona_timeout_seconds=1.0)
+                settings = Settings(mona_online=online, mona_api_url="https://mona.invalid/search", mona_timeout_seconds=1.0, pubchem_lookups=False)
                 with mock.patch.object(httpx.AsyncClient, "post", side_effect=no_network) as post:
                     out = await run_service(SERVICES["gcms-identify"], [path], ["toluene.mzML"], 2.5, settings)
                 results = out["results"]
