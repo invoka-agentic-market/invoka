@@ -37,6 +37,33 @@
       "gasUsed": "128535",
       "verifySwap": "accepted: official v3 pool for WETH/USDC, 0.3% fee, sent by the agent",
       "explorer": "https://sepolia.basescan.org/tx/0x8a360f84579f4800b062d78e5d12244efaf802082fcf97487700d1e68a65b80b"
+    },
+    {
+      "step": "swap-then-pay-run",
+      "what": "One paid run through the web app (/api/run, AGENT_FUNDING=swap): the agent bought exactly 0.50 USDC on Uniswap, then paid the service with x402, then recorded the purchase on its ENS name.",
+      "date": "2026-12-04",
+      "swap": {
+        "chainId": 84532,
+        "hash": "0x4779ae8c84da78d5250a0fd0eaf5c2746dfc42c24bcc5048b9d9032bfd837616",
+        "block": 67441399,
+        "status": "success",
+        "explorer": "https://sepolia.basescan.org/tx/0x4779ae8c84da78d5250a0fd0eaf5c2746dfc42c24bcc5048b9d9032bfd837616"
+      },
+      "payment": {
+        "chainId": 84532,
+        "hash": "0x0681530c91156c0f16b98de833e63e3bb8ba76e5b5fa2d2f52418989856afdd5",
+        "block": 67441409,
+        "status": "success",
+        "explorer": "https://sepolia.basescan.org/tx/0x0681530c91156c0f16b98de833e63e3bb8ba76e5b5fa2d2f52418989856afdd5"
+      },
+      "ensRecord": {
+        "chainId": 11155111,
+        "hash": "0x404ca02134c7fa6d46d4c62e5c8c5e05c817aa03db0428f26371a51054994d81",
+        "block": 12271206,
+        "status": "success",
+        "explorer": "https://sepolia.etherscan.io/tx/0x404ca02134c7fa6d46d4c62e5c8c5e05c817aa03db0428f26371a51054994d81"
+      },
+      "report": "b3f63c0e6c85d99d (local API)"
     }
   ],
   "notes": [

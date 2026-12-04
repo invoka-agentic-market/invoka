@@ -125,7 +125,7 @@ export function RunTrail({
     pay.text = `Pays ${price ?? "the price"} in USDC on Base Sepolia. No wallet pop-up, and nothing is charged if the run fails.`;
   } else if (settled) {
     pay.state = "done";
-    pay.text = `Paid ${price ?? ""} in USDC and settled on Base Sepolia.`;
+    pay.text = `Paid ${price ?? "in USDC"} and settled on Base Sepolia.`;
     if (settled.link) pay.links = [{ label: "Payment on Basescan ↗", href: settled.link, className: "text-blue-300" }];
   } else if (running) {
     pay.state = "active";

@@ -51,6 +51,8 @@ The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on B
 | Paid | 0.000122242439915937 ETH, equal to the QuoterV2 quote at block 67336380. The 1% slippage room (0.000001222 ETH) was refunded in the same tx. |
 | Pool | WETH/USDC 0.3% [`0x46880b40…dD25F4Ad`](https://sepolia.basescan.org/address/0x46880b404CD35c165EDdefF7421019F8dD25F4Ad), the cheapest of the four fee tiers |
 
+**Swap, then pay, in one run (December 4, 2026).** With `AGENT_FUNDING=swap`, one paid run through the web app did all three steps in order: the agent bought exactly 0.50 USDC on Uniswap ([swap](https://sepolia.basescan.org/tx/0x4779ae8c84da78d5250a0fd0eaf5c2746dfc42c24bcc5048b9d9032bfd837616)), paid the service with x402 ([payment](https://sepolia.basescan.org/tx/0x0681530c91156c0f16b98de833e63e3bb8ba76e5b5fa2d2f52418989856afdd5)), then wrote the purchase to its own ENS name ([ENS record](https://sepolia.etherscan.io/tx/0x404ca02134c7fa6d46d4c62e5c8c5e05c817aa03db0428f26371a51054994d81)).
+
 **Uniswap Trading API (optional).** With `UNISWAP_API_KEY` set, the agent also asks the [Trading API](https://developers.uniswap.org/docs/api-reference/aggregator_quote) for an exact-output quote of the same purchase (native ETH in, v2/v3/v4 routes, `x-agent-info: autonomous`). [`tradingApiQuote`](web/src/lib/sponsor-chain.ts#L104) records it next to the swap and on `/transparency` as a cross-check. The swap itself still uses the on-chain QuoterV2 price and SwapRouter02, so a missing key or an API error never blocks a payment.
 
 | Contract (Base Sepolia, 84532) | Address |
