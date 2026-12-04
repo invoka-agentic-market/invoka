@@ -1,0 +1,47 @@
+{
+  "network": {
+    "name": "base-sepolia",
+    "chainId": 84532,
+    "explorer": "https://sepolia.basescan.org"
+  },
+  "official": {
+    "catalog": "createx-v1.1.0",
+    "factory": "0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8",
+    "implementation": "0xcD82b509a099B69e612eBC8c20bBe9f900b17402"
+  },
+  "txs": [
+    {
+      "step": "bridge",
+      "what": "Owner deposits 0.01 ETH from Sepolia to the same address on Base Sepolia (Base L1StandardBridge.depositETH)",
+      "chainId": 11155111,
+      "hash": "0xa8f08d6edf03c97118d45d23853f0be658a246f70b149c6d4b2cb82344c35dc0",
+      "from": "0x3bcb88c92F45035b401F592534f766E7aEdD3535",
+      "to": "0xfd0Bf71F60660E2f608ed56e1659C450eB113120",
+      "status": "success",
+      "block": 12267724,
+      "gasUsed": "635321",
+      "explorer": "https://sepolia.etherscan.io/tx/0xa8f08d6edf03c97118d45d23853f0be658a246f70b149c6d4b2cb82344c35dc0"
+    },
+    {
+      "step": "mint",
+      "what": "Owner mints the governed BasicAccount through the official BasicFactory (cloneBlox: owner, broadcaster, recovery, 1-day timelock)",
+      "chainId": 84532,
+      "hash": "0xb658e84f669d97597aa8e491e5501ba69821b0c0311ebff9e237ed4744f22456",
+      "from": "0x3bcb88c92F45035b401F592534f766E7aEdD3535",
+      "to": "0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8",
+      "status": "success",
+      "block": 67326014,
+      "gasUsed": "16152497",
+      "explorer": "https://sepolia.basescan.org/tx/0xb658e84f669d97597aa8e491e5501ba69821b0c0311ebff9e237ed4744f22456"
+    }
+  ],
+  "account": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+  "timeLockPeriodSec": 86400,
+  "actors": {
+    "owner": "0x3bcb88c92F45035b401F592534f766E7aEdD3535",
+    "agent": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+    "broadcaster": "0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F",
+    "recovery": "0xAB8E5D4142CAfdF068411bB69201A1885f6427F3",
+    "outsider": "0x5B992D828d96ead4f7af54cB0E1a62681e733a11"
+  }
+}
