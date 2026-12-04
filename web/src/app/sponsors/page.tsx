@@ -93,7 +93,11 @@ export default async function SponsorStatus() {
         </section>
         <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
           <h2 className="font-semibold">ParticleCS · Governance evidence</h2>
-          <p className="text-sm text-gray-300">{particle ? particleStatus[particle.status] : "Base Sepolia verification is temporarily unavailable."}</p>
+          <p className="text-sm text-gray-300">
+            {!particle ? "Base Sepolia verification is temporarily unavailable."
+              : particle.approval && particle.request?.status === "COMPLETED" ? "Full lifecycle verified: request, refusals, owner approval, payout"
+                : particleStatus[particle.status]}
+          </p>
           {particle?.factoryLive && (
             <a href={`${explorer}/address/${particle.factory}`} className="inline-block text-sm text-blue-300 hover:underline">Official Bloxchain factory</a>
           )}
@@ -102,26 +106,62 @@ export default async function SponsorStatus() {
           )}
           {particle?.governance && (
             <p className="text-sm text-gray-300">
-              The buyer agent&rsquo;s role can only request a native-ETH top-up. The owner approves it, alone after the{" "}
-              {particle.governance.timeLockSec / 3600}-hour timelock or at once by signing an approval the broadcaster relays.
-            </p>
-          )}
-          {particle?.request && (
-            <p className="text-sm text-gray-300">
-              Request #{particle.request.ledgerId}: {formatEther(BigInt(particle.request.valueWei))} ETH to the agent.{" "}
-              {particle.request.status === "PENDING"
-                ? `Waiting for the owner (direct approval from ${new Date(particle.request.releaseTime * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC).`
-                : particle.request.status === "COMPLETED" ? "Approved by the owner and paid." : `Status: ${particle.request.status}.`}
+              {particle.policy
+                ? <>Agent policy, read from the account: role <span className="font-mono">{particle.policy.role}</span> ({particle.policy.wallets.length} wallet{particle.policy.wallets.length === 1 ? "" : "s"}) may only{" "}
+                  {particle.policy.grants.every((g) => g.actions.length === 1 && g.actions[0] === "EXECUTE_TIME_DELAY_REQUEST") ? "request" : "act"} on{" "}
+                  {particle.policy.grants.map((g) => g.function).join(" and ")}. </>
+                : "The buyer agent’s role can only request a native-ETH top-up. "}
+              The owner approves, alone after the {particle.governance.timeLockSec / 3600}-hour timelock or at once by signing an approval the broadcaster relays.
             </p>
           )}
           {particle?.allowed && particle.rejected && (
-            <div className="flex flex-wrap gap-3 text-sm text-blue-300">
-              <a href={`${explorer}/tx/${particle.allowed.hash}`} className="hover:underline">Allowed request</a>
-              <a href={`${explorer}/tx/${particle.rejected.hash}`} className="hover:underline">Rejected request (NoPermission)</a>
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-300">
+              <li>
+                Agent requests {particle.request ? formatEther(BigInt(particle.request.valueWei)) : ""} ETH to itself (ledger #{particle.allowed.ledgerId}).{" "}
+                <a href={`${explorer}/tx/${particle.allowed.hash}`} className="text-blue-300 hover:underline">Tx</a>
+              </li>
+              <li>
+                A wallet with no role sends the identical request: refused, NoPermission.{" "}
+                <a href={`${explorer}/tx/${particle.rejected.hash}`} className="text-blue-300 hover:underline">Tx</a>
+              </li>
               {particle.selfApproval && (
-                <a href={`${explorer}/tx/${particle.selfApproval.hash}`} className="hover:underline">Agent self-approval rejected</a>
+                <li>
+                  The agent tries to approve its own request: refused, NoPermission.{" "}
+                  <a href={`${explorer}/tx/${particle.selfApproval.hash}`} className="text-blue-300 hover:underline">Tx</a>
+                </li>
               )}
+              <li>
+                {particle.approval
+                  ? <>The owner approves{particle.approval.method === "signed" ? " by signature; the broadcaster relays it" : " after the timelock"}.{" "}
+                    <a href={`${explorer}/tx/${particle.approval.hash}`} className="text-blue-300 hover:underline">Tx</a></>
+                  : particle.request?.status === "PENDING"
+                    ? `Waiting for the owner (direct approval from ${new Date(particle.request.releaseTime * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC).`
+                    : `Owner decision: ${particle.request?.status ?? "unknown"}.`}
+              </li>
+              {particle.request?.status === "COMPLETED" && (
+                <li>Executed: the account paid {formatEther(BigInt(particle.request.valueWei))} ETH to the agent (ledger status COMPLETED).</li>
+              )}
+            </ol>
+          )}
+          {particle?.openRequests && particle.openRequests.length > 0 && (
+            <div className="text-sm text-gray-300">
+              <p>Open requests:</p>
+              <ul className="list-disc pl-5">
+                {particle.openRequests.map((r) => (
+                  <li key={r.ledgerId}>
+                    #{r.ledgerId}: {formatEther(BigInt(r.valueWei))} ETH to {r.payee.slice(0, 8)}…, waiting for the owner (direct from{" "}
+                    {new Date(r.releaseTime * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC)
+                  </li>
+                ))}
+              </ul>
             </div>
+          )}
+          {particle?.account && (
+            <p className="text-sm text-gray-300">
+              {particle.agentTopUp.enabled
+                ? `In the app: when the agent holds under ${formatEther(BigInt(particle.agentTopUp.belowWei))} ETH after a run, it files a ${formatEther(BigInt(particle.agentTopUp.valueWei))} ETH request here and waits for the owner.`
+                : "In-app top-up requests are off (AGENT_TOPUP)."}
+            </p>
           )}
         </section>
       </div>

@@ -20,6 +20,8 @@
 //   reject               outsider: the identical call                   -> reverts NoPermission
 //   self-approve         agent: approveTimeLockExecution(its request)   -> reverts NoPermission
 //   approve [--meta]     owner approves after the timelock; --meta: owner signs now, broadcaster relays
+//           [--id N]     approve another pending request (default: the evidence request); the payee must be the agent
+//   request --force      a further agent request (logged under "requests"), e.g. to approve live in a demo
 //
 // A step only simulates (eth_call) and prints what it would do unless --send is given. Keys come from
 // the environment and are never printed: PRIVATE_KEY (owner, ens/.env), AGENT_PRIVATE_KEY (web/.env),
@@ -193,7 +195,9 @@ async function status() {
   if (roles.includes(AGENT_ROLE)) {
     console.log({ agentRoleWallets: await read("getAuthorizedWallets", [AGENT_ROLE], a.owner.address) });
   }
-  console.log({ pending: await read("getPendingTransactions", [], a.owner.address) });
+  const pending = await read("getPendingTransactions", [], a.owner.address);
+  console.log({ pending });
+  for (const id of pending) console.log({ open: await record(id, a.owner.address) });
   if (log.request) console.log({ request: await record(BigInt(log.request.txId), a.owner.address) });
 }
 
@@ -350,16 +354,21 @@ async function request() {
   console.log({ agentSimulation: `ok, ledger tx #${txId}`, outsiderSimulation: outsider?.name ?? "PASSED (unexpected)", value: fmt(TOPUP_WEI), payee: a.agent.address });
   if (outsider?.name !== "NoPermission") throw new Error("The outsider is not refused with NoPermission. Stopping.");
   if (!SEND) return console.log("Simulation passed. Re-run with --send to submit the agent's request.");
+  // The first request is the evidence on /sponsors (log.request); later ones (--force) go to log.requests.
+  const extra = Boolean(log.request);
   const receipt = await send({
-    name: "request", what: `ALLOWED: the agent (concierge.labagents.eth) requests a ${formatEther(TOPUP_WEI)} ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner`,
+    name: extra ? "request-extra" : "request", what: `ALLOWED: the agent (concierge.labagents.eth) requests a ${formatEther(TOPUP_WEI)} ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner`,
     from: a.agent, to: account, data: encodeFunctionData(call), gas: ((await base.estimateContractGas({ ...call, account: a.agent })) * 13n) / 10n,
   });
   const ledgerId = txIdFromReceipt(receipt, { address: account });
   const r = await record(ledgerId, a.owner.address);
   console.log({ ledgerId, status: r.status, releaseTime: iso(r.releaseTime), target: r.target, value: fmt(r.value) });
   if (r.status !== "PENDING" || getAddress(r.target) !== a.agent.address || r.value !== TOPUP_WEI) throw new Error("The request record does not match. Stopping.");
-  log.request = { txId: ledgerId.toString(), hash: receipt.transactionHash, valueWei: TOPUP_WEI.toString(), payee: a.agent.address, releaseTime: Number(r.releaseTime), releaseTimeIso: iso(r.releaseTime) };
+  const entry = { txId: ledgerId.toString(), hash: receipt.transactionHash, valueWei: TOPUP_WEI.toString(), payee: a.agent.address, releaseTime: Number(r.releaseTime), releaseTimeIso: iso(r.releaseTime) };
+  if (extra) (log.requests ??= []).push(entry);
+  else log.request = entry;
   save();
+  if (extra) console.log(`Approve it live with: approve --id ${ledgerId} --meta --send`);
 }
 
 async function reject() {
@@ -401,8 +410,14 @@ async function approve() {
   const a = actors();
   const account = accountAddress();
   if (!log.request) throw new Error("Run the request step first.");
-  const txId = BigInt(log.request.txId);
+  // --id N approves another request (a later demo request, or one the app's agent filed); default: the evidence request.
+  const txId = BigInt(option("--id") ?? log.request.txId);
+  const evidence = txId === BigInt(log.request.txId);
   const before = await record(txId, a.owner.address);
+  // No payee whitelist for native transfers in Bloxchain 1.1.0, so the owner checks it here before approving.
+  if (getAddress(before.requester) !== a.agent.address || getAddress(before.target) !== a.agent.address || before.value > TOPUP_WEI) {
+    throw new Error(`Request #${txId} is not the agent's own top-up of at most ${fmt(TOPUP_WEI)}. Not approving.`);
+  }
   const [budget, agentBefore, block] = await Promise.all([base.getBalance({ address: account }), base.getBalance({ address: a.agent.address }), base.getBlock()]);
   console.log({ txId, status: before.status, releaseTime: iso(before.releaseTime), now: iso(block.timestamp), budget: fmt(budget), value: fmt(before.value) });
   if (before.status !== "PENDING") throw new Error("The request is not pending.");
@@ -426,12 +441,19 @@ async function approve() {
   }
   await base.simulateContract({ ...call, account: from });
   if (!SEND) return console.log(`Simulation passed (${call.functionName}). Re-run with --send to approve.`);
-  const receipt = await send({ name: "approve", what, from, to: account, data: encodeFunctionData(call), gas: ((await base.estimateContractGas({ ...call, account: from })) * 13n) / 10n });
+  const receipt = await send({ name: evidence ? "approve" : "approve-extra", what, from, to: account, data: encodeFunctionData(call), gas: ((await base.estimateContractGas({ ...call, account: from })) * 13n) / 10n });
   const outcomes = readInnerOutcomes(receipt, { address: account });
   const after = await record(txId, a.owner.address);
-  console.log({ inner: outcomes.map((o) => `${o.txId}:${o.statusName}`), status: after.status, agentGain: fmt((await base.getBalance({ address: a.agent.address })) - agentBefore) });
+  // Balance change across the approval's own block, so other agent activity does not blur it.
+  const [atBlock, beforeBlock] = await Promise.all([
+    base.getBalance({ address: a.agent.address, blockNumber: receipt.blockNumber }),
+    base.getBalance({ address: a.agent.address, blockNumber: receipt.blockNumber - 1n }),
+  ]).catch(() => [agentBefore, agentBefore]);
+  console.log({ inner: outcomes.map((o) => `${o.txId}:${o.statusName}`), status: after.status, agentGain: fmt(atBlock - beforeBlock) });
   if (after.status !== "COMPLETED") throw new Error(`Request #${txId} ended ${after.status}.`);
-  log.request.approvedBy = receipt.transactionHash;
+  let entry = evidence ? log.request : log.requests?.find((r) => r.txId === txId.toString());
+  if (!entry) (log.requests ??= []).push(entry = { txId: txId.toString(), valueWei: before.value.toString(), payee: before.target, releaseTime: Number(before.releaseTime), releaseTimeIso: iso(before.releaseTime) });
+  Object.assign(entry, { approvedBy: receipt.transactionHash, status: after.status, agentBalanceDeltaWei: (atBlock - beforeBlock).toString() });
   save();
 }
 

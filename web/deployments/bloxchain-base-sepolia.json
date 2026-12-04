@@ -129,6 +129,30 @@
       "block": 67326346,
       "gasUsed": "78437",
       "explorer": "https://sepolia.basescan.org/tx/0x52a628f29bdae15d800a5636fbd72975d91077894f271f86bdc68ad942729ae4"
+    },
+    {
+      "step": "approve",
+      "what": "Owner signs the approval of request #2; the broadcaster relays it (approveTimeLockExecutionWithMetaTx) and the account pays the agent",
+      "chainId": 84532,
+      "hash": "0xdb83150e729ac4f821001140168041c2ca32dbab8edc2d66535c0758782c4de4",
+      "from": "0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "success",
+      "block": 67336232,
+      "gasUsed": "180081",
+      "explorer": "https://sepolia.basescan.org/tx/0xdb83150e729ac4f821001140168041c2ca32dbab8edc2d66535c0758782c4de4"
+    },
+    {
+      "step": "request-app",
+      "what": "ALLOWED: the app's own top-up code (src/lib/particle-topup.ts, AGENT_TOPUP=bloxchain) files the agent's request for 0.0003 ETH (ledger #3); left pending for the owner to approve live",
+      "chainId": 84532,
+      "hash": "0x4dbef2cbf6fef27fe61eae70cacdbbaf89c526fa9f00195f53e0016cb075ccd0",
+      "from": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "to": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
+      "status": "success",
+      "block": 67338593,
+      "gasUsed": "368403",
+      "explorer": "https://sepolia.basescan.org/tx/0x4dbef2cbf6fef27fe61eae70cacdbbaf89c526fa9f00195f53e0016cb075ccd0"
     }
   ],
   "account": "0x2543e58D3a0BD8c107EB167eF63df8Def3857349",
@@ -153,6 +177,20 @@
     "valueWei": "300000000000000",
     "payee": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
     "releaseTime": 1796473523,
-    "releaseTimeIso": "2026-12-05T12:25:23.000Z"
-  }
+    "releaseTimeIso": "2026-12-05T12:25:23.000Z",
+    "approvedBy": "0xdb83150e729ac4f821001140168041c2ca32dbab8edc2d66535c0758782c4de4",
+    "status": "COMPLETED",
+    "agentBalanceDeltaWei": "300000000000000"
+  },
+  "requests": [
+    {
+      "txId": "3",
+      "hash": "0x4dbef2cbf6fef27fe61eae70cacdbbaf89c526fa9f00195f53e0016cb075ccd0",
+      "valueWei": "300000000000000",
+      "payee": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
+      "releaseTime": 1796475987,
+      "releaseTimeIso": "2026-12-05T13:06:27.000Z",
+      "filedBy": "app (src/lib/particle-topup.ts)"
+    }
+  ]
 }
