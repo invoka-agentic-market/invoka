@@ -82,10 +82,27 @@ export default async function SponsorStatus() {
           {particle?.account && (
             <a href={`${explorer}/address/${particle.account}`} className="block text-sm text-blue-300 hover:underline">Governed account</a>
           )}
+          {particle?.governance && (
+            <p className="text-sm text-gray-300">
+              The buyer agent&rsquo;s role can only request a native-ETH top-up. The owner approves it, alone after the{" "}
+              {particle.governance.timeLockSec / 3600}-hour timelock or at once by signing an approval the broadcaster relays.
+            </p>
+          )}
+          {particle?.request && (
+            <p className="text-sm text-gray-300">
+              Request #{particle.request.ledgerId}: {formatEther(BigInt(particle.request.valueWei))} ETH to the agent.{" "}
+              {particle.request.status === "PENDING"
+                ? `Waiting for the owner (direct approval from ${new Date(particle.request.releaseTime * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC).`
+                : particle.request.status === "COMPLETED" ? "Approved by the owner and paid." : `Status: ${particle.request.status}.`}
+            </p>
+          )}
           {particle?.allowed && particle.rejected && (
             <div className="flex flex-wrap gap-3 text-sm text-blue-300">
               <a href={`${explorer}/tx/${particle.allowed.hash}`} className="hover:underline">Allowed request</a>
-              <a href={`${explorer}/tx/${particle.rejected.hash}`} className="hover:underline">Rejected request</a>
+              <a href={`${explorer}/tx/${particle.rejected.hash}`} className="hover:underline">Rejected request (NoPermission)</a>
+              {particle.selfApproval && (
+                <a href={`${explorer}/tx/${particle.selfApproval.hash}`} className="hover:underline">Agent self-approval rejected</a>
+              )}
             </div>
           )}
         </section>
