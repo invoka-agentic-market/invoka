@@ -58,6 +58,10 @@ class Settings:
     ai_api_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     ai_api_key: str = ""
     ai_model: str = ""
+    # Optional deep-reasoning model for AI reports (e.g. Nebius Token Factory).
+    reasoning_api_url: str = "https://api.tokenfactory.nebius.com/v1"
+    reasoning_api_key: str = ""
+    reasoning_model: str = ""
     internal_api_secret: str = ""
 
     @property
@@ -71,6 +75,15 @@ class Settings:
     @property
     def ai_enabled(self) -> bool:
         return bool(self.ai_api_key and self.ai_model)
+
+    @property
+    def ai_providers(self) -> dict[str, tuple[str, str, str]]:
+        """Report modes that are configured: mode -> (api url, api key, model)."""
+        providers = {
+            "standard": (self.ai_api_url, self.ai_api_key, self.ai_model),
+            "deep": (self.reasoning_api_url, self.reasoning_api_key, self.reasoning_model),
+        }
+        return {mode: p for mode, p in providers.items() if p[1] and p[2]}
 
 
 def get_settings() -> Settings:
@@ -121,5 +134,8 @@ def get_settings() -> Settings:
         ).rstrip("/"),
         ai_api_key=os.getenv("AI_API_KEY", "").strip(),
         ai_model=os.getenv("AI_MODEL", "").strip(),
+        reasoning_api_url=os.getenv("NEBIUS_API_URL", "https://api.tokenfactory.nebius.com/v1").strip().rstrip("/"),
+        reasoning_api_key=os.getenv("NEBIUS_API_KEY", "").strip(),
+        reasoning_model=os.getenv("NEBIUS_MODEL", "").strip(),
         internal_api_secret=os.getenv("INVOKA_INTERNAL_API_SECRET", ""),
     )

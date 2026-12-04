@@ -15,7 +15,8 @@ class AIReportTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = mock.patch.dict(
             os.environ,
-            {"REPORTS_DIR": f"{self.tmp.name}/reports", "PAYEE_ADDRESS": "", "AI_API_KEY": "", "AI_MODEL": ""},
+            {"REPORTS_DIR": f"{self.tmp.name}/reports", "PAYEE_ADDRESS": "", "AI_API_KEY": "", "AI_MODEL": "",
+             "NEBIUS_API_KEY": "", "NEBIUS_MODEL": ""},
         )
         self.env.start()
         from fastapi.testclient import TestClient
@@ -66,6 +67,39 @@ class AIReportTests(unittest.TestCase):
         listed = self.client.get("/services/gcms-profile/reports").json()
         self.assertEqual(listed["stats"]["runs"], 1)
 
+
+    def test_choose_deep_reasoning_model(self) -> None:
+        path = f"/reports/{self.report['id']}/ai-report"
+        req = httpx.Request("POST", "https://nebius.example/chat/completions")
+        reply = httpx.Response(
+            200, json={"choices": [{"message": {"content": "<think>weighing peaks</think>\n## Summary\nDeep."}}]},
+            request=req,
+        )
+        env = {"AI_API_KEY": "k", "AI_MODEL": "fast", "NEBIUS_API_KEY": "n", "NEBIUS_MODEL": "reasoner",
+               "NEBIUS_API_URL": "https://nebius.example"}
+        # Deep not configured yet -> 503 and not offered.
+        with mock.patch.dict(os.environ, {"AI_API_KEY": "k", "AI_MODEL": "fast"}):
+            self.assertEqual(self.client.post(path, params={"mode": "deep"}).status_code, 503)
+            self.assertEqual([m["mode"] for m in self.client.get("/ai/models").json()["modes"]], ["standard"])
+        self.assertEqual(self.client.post(path, params={"mode": "nope"}).status_code, 400)
+        post = mock.AsyncMock(return_value=reply)
+        with mock.patch.dict(os.environ, env), mock.patch("httpx.AsyncClient.post", post):
+            self.assertEqual(
+                self.client.get("/ai/models").json()["modes"],
+                [{"mode": "standard", "model": "fast"}, {"mode": "deep", "model": "reasoner"}],
+            )
+            deep = self.client.post(path, params={"mode": "deep"})
+            self.assertEqual(deep.status_code, 200, deep.text)
+        body = deep.json()
+        self.assertEqual((body["mode"], body["model"], body["markdown"]), ("deep", "reasoner", "## Summary\nDeep."))
+        sent = post.await_args
+        self.assertEqual(sent.args[0], "https://nebius.example/chat/completions")
+        self.assertEqual(sent.kwargs["json"]["model"], "reasoner")
+        self.assertEqual(sent.kwargs["headers"]["Authorization"], "Bearer n")
+        # Stored per mode: the standard report is separate and still missing.
+        self.assertEqual(self.client.get(path, params={"mode": "deep"}).json()["markdown"], "## Summary\nDeep.")
+        self.assertEqual(self.client.get(path, params={"mode": "standard"}).status_code, 404)
+        self.assertEqual(self.client.get(path).json()["mode"], "deep")
 
     def test_busy_provider_is_retried_then_explained(self) -> None:
         req = httpx.Request("POST", "https://ai.example/chat/completions")

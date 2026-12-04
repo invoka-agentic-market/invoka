@@ -1,14 +1,16 @@
 """AI-written report: turns a run's results into a plain-language report.
 
-Uses any OpenAI-compatible chat completions API (set AI_API_URL, AI_API_KEY,
-AI_MODEL), so a free Gemini, Groq or OpenRouter key works. The report is written
-once per run, stored next to the data report, and hashed.
+Uses any OpenAI-compatible chat completions API. Two modes:
+- standard: AI_API_URL, AI_API_KEY, AI_MODEL (e.g. a free Gemini key);
+- deep: a reasoning model, NEBIUS_API_URL, NEBIUS_API_KEY, NEBIUS_MODEL.
+Each mode's report is written once per run, stored next to the data report, and hashed.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -37,31 +39,49 @@ class AIReportError(Exception):
     pass
 
 
-def _path(settings: Settings, report_id: str):
-    return settings.reports_dir / f"{report_id}.ai.json"
+MODES = ("standard", "deep")
+# Reasoning models think before answering: allow more tokens and time.
+_LIMITS = {"standard": (1500, 120.0), "deep": (8000, 300.0)}
+_THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 
 
-def load_ai_report(settings: Settings, report_id: str) -> dict[str, Any] | None:
+def _suffix(mode: str) -> str:
+    return "ai" if mode == "standard" else f"ai-{mode}"
+
+
+def _path(settings: Settings, report_id: str, mode: str = "standard"):
+    return settings.reports_dir / f"{report_id}.{_suffix(mode)}.json"
+
+
+def load_ai_report(settings: Settings, report_id: str, mode: str = "standard") -> dict[str, Any] | None:
     if not is_report_id(report_id):
         return None
-    path = _path(settings, report_id)
+    path = _path(settings, report_id, mode)
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def _blob_path(settings: Settings, report_id: str) -> str:
-    return f"invoka-demo/{settings.demo_storage_prefix}/{report_id}.ai.json"
+def _blob_path(settings: Settings, report_id: str, mode: str = "standard") -> str:
+    return f"invoka-demo/{settings.demo_storage_prefix}/{report_id}.{_suffix(mode)}.json"
 
 
-async def read_ai_report(settings: Settings, report_id: str) -> dict[str, Any] | None:
+async def _read_mode(settings: Settings, report_id: str, mode: str) -> dict[str, Any] | None:
     if not settings.hosted_demo:
-        return load_ai_report(settings, report_id)
+        return load_ai_report(settings, report_id, mode)
     if not is_report_id(report_id):
         return None
     try:
-        stored = await blob.get_blob(_blob_path(settings, report_id), access="private")
+        stored = await blob.get_blob(_blob_path(settings, report_id, mode), access="private")
     except blob.BlobNotFoundError:
         return None
     return json.loads(stored.body)
+
+
+async def read_ai_report(settings: Settings, report_id: str, mode: str | None = None) -> dict[str, Any] | None:
+    """The stored AI report of a run. Without a mode: the standard one, else the deep one."""
+    for m in (mode,) if mode else MODES:
+        if found := await _read_mode(settings, report_id, m):
+            return found
+    return None
 
 
 # Provider is busy or rate-limited: worth retrying after a short wait.
@@ -69,23 +89,25 @@ _RETRY_STATUS = {429, 500, 502, 503, 504}
 _RETRY_DELAYS = (2.0, 5.0, 10.0)
 
 
-async def _call_with_retries(settings: Settings, report: dict[str, Any]) -> httpx.Response:
+async def _call_with_retries(settings: Settings, report: dict[str, Any], mode: str) -> httpx.Response:
     """POST to the chat API, retrying when the provider is busy. Raises AIReportError."""
+    api_url, api_key, model = settings.ai_providers[mode]
+    max_tokens, timeout = _LIMITS[mode]
     body = {
-        "model": settings.ai_model,
-        "max_tokens": 1500,
+        "model": model,
+        "max_tokens": max_tokens,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": _prompt(report)},
         ],
     }
     resp: httpx.Response | None = None
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
             try:
                 resp = await client.post(
-                    f"{settings.ai_api_url}/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.ai_api_key}"},
+                    f"{api_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
                     json=body,
                 )
             except httpx.HTTPError as exc:
@@ -98,7 +120,7 @@ async def _call_with_retries(settings: Settings, report: dict[str, Any]) -> http
     assert resp is not None
     if resp.status_code in _RETRY_STATUS:
         raise AIReportError(
-            f"The AI model ({settings.ai_model}) is busy or rate-limited right now "
+            f"The AI model ({model}) is busy or rate-limited right now "
             f"(HTTP {resp.status_code}). Try again in a minute."
         )
     if not resp.is_success:
@@ -118,25 +140,38 @@ def _prompt(report: dict[str, Any]) -> str:
     return "Write the report for this analysis run.\n\n" + json.dumps(facts, indent=2)
 
 
-async def write_ai_report(settings: Settings, report: dict[str, Any]) -> dict[str, Any]:
-    """Generate (or return the stored) AI report for a data report."""
-    existing = await read_ai_report(settings, report["id"])
+class AIModeUnavailable(AIReportError):
+    pass
+
+
+async def write_ai_report(settings: Settings, report: dict[str, Any], mode: str = "standard") -> dict[str, Any]:
+    """Generate (or return the stored) AI report for a data report, with the chosen model."""
+    if mode not in MODES:
+        raise AIModeUnavailable(f"Unknown report mode '{mode}'. Use one of: {', '.join(MODES)}.")
+    existing = await read_ai_report(settings, report["id"], mode)
     if existing:
         return existing
-    if not settings.ai_enabled:
-        raise AIReportError("AI reports are not configured (set AI_API_KEY and AI_MODEL).")
+    if mode not in settings.ai_providers:
+        raise AIModeUnavailable(
+            "Deep reasoning reports are not configured (set NEBIUS_API_KEY and NEBIUS_MODEL)."
+            if mode == "deep"
+            else "AI reports are not configured (set AI_API_KEY and AI_MODEL)."
+        )
 
-    resp = await _call_with_retries(settings, report)
+    resp = await _call_with_retries(settings, report, mode)
     try:
-        markdown = resp.json()["choices"][0]["message"]["content"].strip()
+        content = resp.json()["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise AIReportError("Unexpected response from the AI provider.") from exc
+    # Some reasoning models put their thinking in the answer; keep only the report.
+    markdown = _THINK.sub("", content).strip()
     if not markdown:
         raise AIReportError("The AI provider returned an empty report.")
 
     ai_report = {
         "report_id": report["id"],
-        "model": settings.ai_model,
+        "mode": mode,
+        "model": settings.ai_providers[mode][2],
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "data_report_sha256": json_sha256(report),
         "markdown": markdown,
@@ -145,13 +180,13 @@ async def write_ai_report(settings: Settings, report: dict[str, Any]) -> dict[st
     if settings.hosted_demo:
         try:
             await blob.put_blob(
-                _blob_path(settings, report["id"]), json.dumps(ai_report).encode(),
+                _blob_path(settings, report["id"], mode), json.dumps(ai_report).encode(),
                 access="private", content_type="application/json",
             )
         except (blob.BlobPreconditionFailedError, blob.BlobUnknownError):
-            if stored := await read_ai_report(settings, report["id"]):
+            if stored := await read_ai_report(settings, report["id"], mode):
                 return stored
             raise
     else:
-        _path(settings, report["id"]).write_text(json.dumps(ai_report, indent=2))
+        _path(settings, report["id"], mode).write_text(json.dumps(ai_report, indent=2))
     return ai_report

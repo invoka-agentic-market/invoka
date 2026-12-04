@@ -18,7 +18,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from vercel.blob import BlobError
 
-from app.ai_report import AIReportError, read_ai_report, write_ai_report
+from app.ai_report import MODES, AIModeUnavailable, AIReportError, read_ai_report, write_ai_report
 from app.config import get_settings
 from app.demo import demo_reports, read_demo, run_demo
 from app.mcp_server import mcp
@@ -270,18 +270,32 @@ async def report_result(report_id: str) -> Response:
     return FileResponse(path, media_type="application/json")
 
 
+def _mode(mode: str | None) -> str | None:
+    if mode is not None and mode not in MODES:
+        raise HTTPException(status_code=400, detail=f"Unknown report mode '{mode}'. Use one of: {', '.join(MODES)}.")
+    return mode
+
+
+@app.get("/ai/models")
+async def ai_models() -> dict[str, Any]:
+    """Which models can write AI reports (the web app lets the user pick one)."""
+    providers = get_settings().ai_providers
+    return {"modes": [{"mode": m, "model": providers[m][2]} for m in MODES if m in providers]}
+
+
 @app.get("/reports/{report_id}/ai-report")
-async def get_ai_report(report_id: str) -> dict[str, Any]:
-    found = await read_ai_report(get_settings(), report_id)
+async def get_ai_report(report_id: str, mode: str | None = None) -> dict[str, Any]:
+    found = await read_ai_report(get_settings(), report_id, _mode(mode))
     if found is None:
         raise HTTPException(status_code=404, detail="No AI report for this run yet.")
     return found
 
 
 @app.post("/reports/{report_id}/ai-report")
-async def create_ai_report(report_id: str, request: Request) -> dict[str, Any]:
-    """Write the AI report for a run (once; later calls return the stored one)."""
+async def create_ai_report(report_id: str, request: Request, mode: str = "standard") -> dict[str, Any]:
+    """Write the AI report for a run with the chosen model (once per model; later calls return the stored one)."""
     settings = get_settings()
+    _mode(mode)
     if settings.demo_only:
         secret = settings.internal_api_secret
         supplied = request.headers.get("x-invoka-internal-token", "")
@@ -294,9 +308,9 @@ async def create_ai_report(report_id: str, request: Request) -> dict[str, Any]:
     if found is None:
         raise HTTPException(status_code=404, detail="Report not found.")
     try:
-        return await write_ai_report(settings, found)
+        return await write_ai_report(settings, found, mode)
     except AIReportError as exc:
-        status = 503 if not settings.ai_enabled else 502
+        status = 503 if isinstance(exc, AIModeUnavailable) else 502
         raise HTTPException(status_code=status, detail=str(exc)) from exc
 
 

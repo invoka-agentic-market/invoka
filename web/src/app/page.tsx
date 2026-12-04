@@ -47,6 +47,7 @@ interface ServicesResponse {
   standardChatAvailable?: boolean;
   deepChatAvailable?: boolean;
   aiReportsAvailable?: boolean;
+  reportModels?: { mode: ReportMode; model: string }[];
   services: ServiceEntry[];
   error?: string;
 }
@@ -81,11 +82,16 @@ interface RunStep {
   link?: string;
 }
 
+type ReportMode = "standard" | "deep";
+
 interface AiReport {
   markdown: string;
   model: string;
+  mode?: ReportMode;
   sha256: string;
 }
+
+const MODE_LABEL: Record<ReportMode, string> = { standard: "Standard", deep: "Deep reasoning" };
 
 type Phase = "idle" | "running" | "done" | "error";
 type AiPhase = "idle" | "writing" | "done" | "error";
@@ -106,6 +112,7 @@ export default function HomePage() {
   // Order
   const [files, setFiles] = useState<File[]>([]);
   const [goal, setGoal] = useState("");
+  const [reportMode, setReportMode] = useState<ReportMode>("standard");
   const [noiseThreshold, setNoiseThreshold] = useState("2.5");
   const [dragging, setDragging] = useState(false);
 
@@ -179,6 +186,12 @@ export default function HomePage() {
   const privateAnalysesAvailable = directory?.privateAnalysesAvailable === true;
   const hostedAiAvailable = Boolean(directory?.chatAvailable || directory?.aiReportsAvailable);
   const isPaid = Boolean(service?.price && service?.payment);
+  const reportModels = useMemo(() => directory?.reportModels ?? [], [directory]);
+  const otherMode = reportModels.find((m) => m.mode !== (aiReport?.mode ?? reportMode));
+
+  useEffect(() => {
+    if (reportModels.length && !reportModels.some((m) => m.mode === reportMode)) setReportMode(reportModels[0].mode);
+  }, [reportModels, reportMode]);
   const signedIn = Boolean(session && address && session.address === address.toLowerCase());
   const busy = phase === "running";
   const agentReady = !isPaid || Boolean(agentInfo?.enabled);
@@ -230,11 +243,11 @@ export default function HomePage() {
   }, [phase]);
 
   /** Ask for the AI-written report of a finished run. */
-  const writeAiReport = async (reportId: string) => {
+  const writeAiReport = async (reportId: string, mode: ReportMode = reportMode) => {
     setAiPhase("writing");
     setAiError(null);
     try {
-      const res = await fetch(`/api/ai-report?id=${reportId}`, { method: "POST" });
+      const res = await fetch(`/api/ai-report?id=${reportId}&mode=${mode}`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || data.error || `AI report failed (${res.status})`);
       setAiReport(data as AiReport);
@@ -627,6 +640,25 @@ export default function HomePage() {
                   placeholder="e.g. Which compounds dominate this leaf extract?"
                   className="w-full px-3 py-2 text-sm bg-gray-950/60 border border-gray-700 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                {reportModels.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    <label htmlFor="report-mode" className="text-gray-400">AI report model</label>
+                    <select
+                      id="report-mode"
+                      value={reportMode}
+                      disabled={busy || aiPhase === "writing"}
+                      onChange={(e) => setReportMode(e.target.value as ReportMode)}
+                      className="rounded-lg border border-gray-700 bg-gray-950/60 px-2 py-1 text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
+                    >
+                      {reportModels.map((m) => (
+                        <option key={m.mode} value={m.mode}>
+                          {MODE_LABEL[m.mode]} · {m.model}
+                        </option>
+                      ))}
+                    </select>
+                    {reportMode === "deep" && <span className="text-gray-500">thinks longer; slower but more careful</span>}
+                  </div>
+                )}
               </div>
 
               <details className="text-xs">
@@ -864,7 +896,7 @@ export default function HomePage() {
                     <div className="space-y-3">
                       <p className="text-sm text-gray-400">Sign in with your wallet to write a summary of this sample.</p>
                       <button type="button" disabled={!signedIn} onClick={() => writeAiReport(report.id)} className="rounded-lg bg-blue-600 px-3 py-2 text-sm disabled:opacity-50">
-                        Write AI report
+                        Write AI report{reportModels.length > 1 ? ` (${MODE_LABEL[reportMode]})` : ""}
                       </button>
                     </div>
                   ) : <p className="text-sm text-gray-400">AI reports are waiting for a provider configuration.</p>
@@ -872,7 +904,10 @@ export default function HomePage() {
                 {aiPhase === "writing" && (
                   <div className="space-y-3">
                     <p className="text-sm text-gray-300 flex items-center gap-2">
-                      <Spinner /> Writing your report from the results…
+                      <Spinner />
+                      {reportMode === "deep"
+                        ? "The reasoning model is thinking through your results… this can take a minute or two."
+                        : "Writing your report from the results…"}
                     </p>
                     {[90, 75, 82, 60].map((w, i) => (
                       <div key={i} className="h-3 rounded bg-gray-800/60 animate-pulse" style={{ width: `${w}%` }} />
@@ -901,9 +936,22 @@ export default function HomePage() {
                     )}
                     <Markdown text={aiReport.markdown} />
                     <p className="text-[11px] text-gray-500 border-t border-gray-800 pt-3">
-                      Written by {aiReport.model} from the analysis results (hash {short(aiReport.sha256)}). Library
-                      matches are likely identities, not confirmations.
+                      Written by {aiReport.model}
+                      {aiReport.mode ? ` (${MODE_LABEL[aiReport.mode]})` : ""} from the analysis results (hash{" "}
+                      {short(aiReport.sha256)}). Library matches are likely identities, not confirmations.
                     </p>
+                    {otherMode && signedIn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportMode(otherMode.mode);
+                          void writeAiReport(report.id, otherMode.mode);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-gray-700 hover:border-blue-500 text-gray-200 text-xs"
+                      >
+                        {otherMode.mode === "deep" ? "Rewrite with Deep reasoning" : "Show the Standard report"} · {otherMode.model}
+                      </button>
+                    )}
                   </div>
                 )}
               </Card>

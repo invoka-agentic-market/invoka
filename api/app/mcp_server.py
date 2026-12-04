@@ -104,11 +104,14 @@ async def get_reports(service: str, limit: int = 10) -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-async def ai_report(report_id: str) -> dict[str, Any]:
-    """Read a plain-language report. Local mode can also generate one."""
+async def ai_report(report_id: str, mode: str = "standard") -> dict[str, Any]:
+    """Read a plain-language report. Local mode can also generate one.
+
+    mode: "standard" (fast model) or "deep" (reasoning model, slower, when configured).
+    """
     settings = get_settings()
     if settings.demo_only:
-        existing = await read_ai_report(settings, report_id)
+        existing = await read_ai_report(settings, report_id, mode)
         if existing is None:
             raise ValueError("No AI report for this run yet. Generate it from the signed-in web app.")
         return existing
@@ -116,7 +119,7 @@ async def ai_report(report_id: str) -> dict[str, Any]:
     if found is None:
         raise ValueError(f"Report '{report_id}' not found.")
     try:
-        return await write_ai_report(settings, found)
+        return await write_ai_report(settings, found, mode)
     except AIReportError as exc:
         raise ValueError(str(exc)) from exc
 
