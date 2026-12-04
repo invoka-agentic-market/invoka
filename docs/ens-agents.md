@@ -103,8 +103,77 @@ The site was deployed with the A2A code, then:
    - The agent then wrote the purchase to `concierge.labagents.eth` with its own key: [0xb87b49a4…](https://sepolia.etherscan.io/tx/0xb87b49a45ff3fa23003cf60be43f0acf78db8f54fa315d725e7508f12c5eb4d1).
 5. **Verify.** `pnpm verify`: all 54 checks passed. It fetches each card, asks for a quote over A2A, and checks that the new last purchase is a real 0.50 USDC payment to the payee on ENS.
 
+## Per-user agents
+
+With `USER_AGENTS=1` on the web app, each signed-in user can have their own buyer agent, `<label>.agents.labagents.eth`, next to the house agent `concierge.labagents.eth`.
+
+### On chain
+
+| What | Where |
+| --- | --- |
+| Namespace | `agents.labagents.eth`, registered in `labagents.eth`'s registry `0x4e4D…AE6c`, owner `0x3bcb…3535`, resolver `0xb04b…BB5A` (a `description` record only) |
+| Its subname registry | UserRegistry proxy [`0xC28cF94e2Ce65df03Ea4c0C3C3641d4FFAd35eFc`](https://sepolia.etherscan.io/address/0xC28cF94e2Ce65df03Ea4c0C3C3641d4FFAd35eFc). The owner holds every role. The registrar holds only `ROLE_REGISTRAR` |
+| Registrar hot wallet | [`0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC`](https://sepolia.etherscan.io/address/0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC) (`ENS_REGISTRAR_KEY`). It holds no role on `labagents.eth`'s registry or resolver |
+| Each agent name | Owned by the user's wallet, with `ROLE_SET_RESOLVER` (and its admin) on its token: the user may point it at another resolver. It expires with `agents.labagents.eth` |
+| Each agent's resolver | Its own Permissioned Resolver, deployed by the registrar through the VerifiableFactory. Salt: `keccak256(abi.encode(keccak256("InvokaAgentResolver"), namehash, owner, agent))` |
+| Test agents | `spike-test.agents.labagents.eth` (CLI, owner `0x1661…FD76`) and `e2e-lab.agents.labagents.eth` (web app, owner `0xaBaf…BBDA`, resolver `0xa22d…aF59`) |
+
+### Why one resolver per name
+
+The deployed Permissioned Resolver scopes a setter grant to a record key, not to a name: `decodeSetter(setText(name, key, ""))` returns the same resource whatever the name. A grant of `xyz.invoka.last-purchase` on a shared resolver would let one user's agent write that record on every other agent's name. So each agent name gets its own resolver, which serves only that name. The agent's grant then reaches only its own name.
+
+The resolver is set up in one transaction, `deployProxy(PermissionedResolverImpl, salt, initialize(grants, calls))`:
+
+- grants: the user's wallet gets every role. The VerifiableFactory, which calls `initialize`, gets `ROLE_SET_TEXT_ADMIN` for the next two calls.
+- calls, run during `initialize` (no role is checked then): `addr` (ETH and Base Sepolia) = the agent's wallet, `description`, `url`, `xyz.invoka.role = buyer`, `xyz.invoka.max-per-run`, the `payment-preference` data record (USDC on Base Sepolia), then `grantSetterRoles(setText(0x, "xyz.invoka.last-purchase", ""), agent)` and `revokeRootRoles(ROLE_SET_TEXT_ADMIN, factory)`.
+
+Read back after creation: the user holds every role, the registrar, the factory and the agent hold no root role, and the agent holds only `ROLE_SET_TEXT` on the `last-purchase` key.
+
+### Commands
+
+Run them from `ens/`. The registrar key is read from `ENS_REGISTRAR_KEY` or `../web/.env.agents` (git-ignored).
+
+| Command | Transactions | Signer |
+| --- | --- | --- |
+| `pnpm user-agents` | deploy the namespace registry, register `agents.labagents.eth`, set the registry's parent, a `description` record, 0.003 SepoliaETH to the registrar (5) | owner |
+| `pnpm user-agent <label> --owner 0x… --agent 0x… [--max-per-run 1.00]` | the agent's resolver, the name, 0.00005 SepoliaETH to the agent (3), the same steps as `POST /api/agents` | registrar |
+
+Both dry-run first, refuse to send if any existing record of `labagents.eth`, the services or the concierge would change, and simulate writes that must revert. `pnpm user-agent e2e-lab --owner 0xaBaf7aE7092D177AEe4ab971fA3EdB8bB9c0BBDA --agent 0x555dfeC04B9055f68c2bF621edA0B67EB46f8C37` now sends nothing and shows:
+
+- The agent can write `xyz.invoka.last-purchase` on its own name.
+- The agent cannot change its own `xyz.invoka.max-per-run` or `description`, nor write `last-purchase` on `concierge.labagents.eth`.
+- Another user's agent cannot write `last-purchase` on this name.
+- The registrar cannot change the agent's records, point the name at another resolver, or register it again.
+- The registrar cannot change `gcms-profile`'s price or the concierge's description, point `gcms-profile` at another resolver, or register a name under `labagents.eth`.
+- The user can change their agent's limit.
+
+Each refused write reverts with `EACUnauthorizedAccountRoles` (or `LabelAlreadyRegistered`).
+
+### The web app
+
+- `POST /api/agents {label, maxPerRun}` checks the label (3 to 20 of `a-z`, `0-9` and single hyphens, no reserved words), that the name is free on ENS, and that the wallet has no agent yet. It makes a key, stores it encrypted, then registers the name. The three Sepolia transactions take about a minute. A creation that stopped half-way continues when the user posts again.
+- `GET /api/agents?label=` checks a name. `GET /api/agents/me` shows the user's agent and balances. `POST /api/agents/me/withdraw` sends all USDC, then the ETH minus gas, to the owner's wallet.
+- `getAgentFor(session)` (`web/src/lib/buyer.ts`) returns the user's agent once its name is registered to the user, else the house agent. The limit is the `xyz.invoka.max-per-run` record (the user owns it), never above `USER_AGENT_MAX_CAP` (default 2.00 USDC).
+- Keys: AES-256-GCM, key from `AGENT_KEYS_SECRET` (HKDF-SHA256), the owner and agent address as additional data. Stored at `invoka-agents/<environment>/<wallet>.json` in the private Blob store, or in `web/.user-agents/` (git-ignored, mode 600) for local runs without Blob. Written once, before any transaction.
+- Swaps and withdrawals take a per-agent lock (per server instance). Registrar transactions run one at a time per instance.
+- Only the house agent asks the Bloxchain account for top-ups. A user funds their own agent.
+
+`web/scripts/user-agent-e2e.mjs` runs the whole flow against a running app (sign-in, create, fund from the house agent, one paid run, withdraw). `node --test scripts/user-agents.test.mjs` covers key encryption, label rules and the limit.
+
+### Limits
+
+- The server holds the agents' keys. A server compromise together with `AGENT_KEYS_SECRET` would expose the funds in agents. Keep balances small; this is test money on testnets.
+- There is no key export. Withdraw is the way out.
+- Creation is rate-limited per server instance only (about 10 per 10 minutes, one try per wallet every 30 seconds). The registrar pays about 3.5M gas plus 0.00005 SepoliaETH per agent; it stops creating below 0.0003 SepoliaETH.
+- Agent records in Blob are kept per environment: an agent made on a Preview deployment is not seen in Production, but its ENS name is taken.
+- Withdraw leaves a little ETH dust (gas reserve) and does not move the agent's Sepolia ETH. A withdrawal during a paid run can make that run's settlement fail; the run is then not charged.
+- Locks and the rate limit live in one server instance. Two Vercel instances could send registrar transactions at the same time; a nonce clash is retried once, then the user posts again.
+- The Blob storage path was not exercised in this test (local folder only).
+- Agent names have no ERC-8004 identity yet.
+
 ## Undo
 
 - Resolution: `ETHRegistry.setSubregistry(tokenId("labagents"), 0x0)` brings back wildcard resolution through the parent's resolver. The records do not change.
 - Delegation: `revokeRoles(resource, ROLE_SET_TEXT, agent)` on the resolver.
 - ERC-8004: `setAgentURI` with `"active": false` in the file.
+- Per-user agents: unset `USER_AGENTS` (everyone uses the house agent again). To stop the registrar on chain, `revokeRootRoles(ROLE_REGISTRAR, 0x2E6d…90DC)` on `0xC28c…5eFc` (owner).

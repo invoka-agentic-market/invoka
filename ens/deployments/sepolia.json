@@ -177,6 +177,102 @@
       "url": "https://sepolia.etherscan.io/tx/0xb87b49a45ff3fa23003cf60be43f0acf78db8f54fa315d725e7508f12c5eb4d1",
       "block": "12269649",
       "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:36:42.491Z",
+      "step": "per-user agents under agents.labagents.eth: deploy agents.labagents.eth's subname registry 0xC28cF94e2Ce65df03Ea4c0C3C3641d4FFAd35eFc (UserRegistry proxy: 0x3bcb88c92F45035b401F592534f766E7aEdD3535 gets all roles, the registrar 0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC only ROLE_REGISTRAR)",
+      "hash": "0x8dedb91aff97e20fa84c21fb10e9e0a4c143823f3b690fc351bd96ee0a245a47",
+      "url": "https://sepolia.etherscan.io/tx/0x8dedb91aff97e20fa84c21fb10e9e0a4c143823f3b690fc351bd96ee0a245a47",
+      "block": "12271421",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:37:00.085Z",
+      "step": "per-user agents under agents.labagents.eth: register agents.labagents.eth: owner 0x3bcb88c92F45035b401F592534f766E7aEdD3535, subregistry 0xC28cF94e2Ce65df03Ea4c0C3C3641d4FFAd35eFc, resolver 0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A, expires with labagents.eth",
+      "hash": "0xd2956619a398c642173f87ccab84382d9d23e7872c739eedaa76883add674f75",
+      "url": "https://sepolia.etherscan.io/tx/0xd2956619a398c642173f87ccab84382d9d23e7872c739eedaa76883add674f75",
+      "block": "12271422",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:37:26.134Z",
+      "step": "per-user agents under agents.labagents.eth: set 0xC28cF94e2Ce65df03Ea4c0C3C3641d4FFAd35eFc's parent to agents.labagents.eth",
+      "hash": "0x38a330e63d86d0204542210a2f688380e217148164a82125414129f67bd9b602",
+      "url": "https://sepolia.etherscan.io/tx/0x38a330e63d86d0204542210a2f688380e217148164a82125414129f67bd9b602",
+      "block": "12271424",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:37:39.511Z",
+      "step": "per-user agents under agents.labagents.eth: describe agents.labagents.eth (one new text record on the parent's resolver)",
+      "hash": "0x3e903c5e8c45b0e886870418ae42b6590d3eb6a96ef5636dfc19ee9510b4a7e6",
+      "url": "https://sepolia.etherscan.io/tx/0x3e903c5e8c45b0e886870418ae42b6590d3eb6a96ef5636dfc19ee9510b4a7e6",
+      "block": "12271425",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:37:52.879Z",
+      "step": "per-user agents under agents.labagents.eth: send 0.003 SepoliaETH to the registrar for gas",
+      "hash": "0x6524ee83f173f0cc20ce3b21a866b817fa6de0b0d795ca2d30a6780fef595bcf",
+      "url": "https://sepolia.etherscan.io/tx/0x6524ee83f173f0cc20ce3b21a866b817fa6de0b0d795ca2d30a6780fef595bcf",
+      "block": "12271426",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:38:28.673Z",
+      "step": "register spike-test.agents.labagents.eth for 0x16616060D33a22D13ECBc6916D0Ab6154c07FD76: deploy spike-test.agents.labagents.eth's own resolver 0x38b5eb95ad3ff7bED3e001dFF1795f3914491DD6 (owner 0x16616060D33a22D13ECBc6916D0Ab6154c07FD76; records set; the agent may set only xyz.invoka.last-purchase)",
+      "hash": "0xb6d35abb513a561b8efc71d5ad47dc68b723b4bb8b944c50343510704b69f588",
+      "url": "https://sepolia.etherscan.io/tx/0xb6d35abb513a561b8efc71d5ad47dc68b723b4bb8b944c50343510704b69f588",
+      "block": "12271428",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:38:50.577Z",
+      "step": "register spike-test.agents.labagents.eth for 0x16616060D33a22D13ECBc6916D0Ab6154c07FD76: register spike-test.agents.labagents.eth: owner 0x16616060D33a22D13ECBc6916D0Ab6154c07FD76 (may change its resolver), resolver 0x38b5eb95ad3ff7bED3e001dFF1795f3914491DD6",
+      "hash": "0x85f5c871044e420e6e90b0d6750ac09f497dc3b4e8a4dc36eb1d31c6e2801668",
+      "url": "https://sepolia.etherscan.io/tx/0x85f5c871044e420e6e90b0d6750ac09f497dc3b4e8a4dc36eb1d31c6e2801668",
+      "block": "12271429",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:39:08.168Z",
+      "step": "register spike-test.agents.labagents.eth for 0x16616060D33a22D13ECBc6916D0Ab6154c07FD76: send 0.00005 SepoliaETH to the agent for its own record writes",
+      "hash": "0xa2df8a50c3d2e2bceed49ac6ca3644c74a6d65968b0ab75d14e27127c6868432",
+      "url": "https://sepolia.etherscan.io/tx/0xa2df8a50c3d2e2bceed49ac6ca3644c74a6d65968b0ab75d14e27127c6868432",
+      "block": "12271430",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:50:48.000Z",
+      "step": "web app POST /api/agents (registrar): set up e2e-lab.agents.labagents.eth's own resolver 0xa22da968009E88C6cacE6B993Bf5BC9E29B9aF59 (owner 0xaBaf7aE7092D177AEe4ab971fA3EdB8bB9c0BBDA, agent may set only xyz.invoka.last-purchase)",
+      "hash": "0x567521a9cd8cd9989428fc894e91d8361938597594b385f98f9f2c8f5b67d76e",
+      "url": "https://sepolia.etherscan.io/tx/0x567521a9cd8cd9989428fc894e91d8361938597594b385f98f9f2c8f5b67d76e",
+      "block": "12271483",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:51:12.000Z",
+      "step": "web app POST /api/agents (registrar): register e2e-lab.agents.labagents.eth to 0xaBaf7aE7092D177AEe4ab971fA3EdB8bB9c0BBDA",
+      "hash": "0xf3192de8cc5726deda37ecc35f46cfa76fd90a0c87d7feb8df02c21bb4a49165",
+      "url": "https://sepolia.etherscan.io/tx/0xf3192de8cc5726deda37ecc35f46cfa76fd90a0c87d7feb8df02c21bb4a49165",
+      "block": "12271485",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:51:24.000Z",
+      "step": "web app POST /api/agents (registrar): 0.00005 SepoliaETH to the agent 0x555dfeC04B9055f68c2bF621edA0B67EB46f8C37 for its record writes",
+      "hash": "0xb07ab37d2ad91d9f3c12dc7efb622f5703e126040d5c4112cdf21d81f85b279a",
+      "url": "https://sepolia.etherscan.io/tx/0xb07ab37d2ad91d9f3c12dc7efb622f5703e126040d5c4112cdf21d81f85b279a",
+      "block": "12271486",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-04T19:52:12.000Z",
+      "step": "web app recordPurchaseOnEns: e2e-lab.agents.labagents.eth's agent records its paid gcms-profile run (Base Sepolia 0xa6bf3299…) with its own key",
+      "hash": "0xa66aa0e498c3059c161a5bed16d7b9fd157e30f1b49d12027b7185e1c8bda0a4",
+      "url": "https://sepolia.etherscan.io/tx/0xa66aa0e498c3059c161a5bed16d7b9fd157e30f1b49d12027b7185e1c8bda0a4",
+      "block": "12271489",
+      "status": "success"
     }
   ],
   "subregistry": "0x4e4Df6f64e5127E068008644B60a867c259cAE6c",
@@ -187,6 +283,23 @@
       "gcms-identify.labagents.eth": 11578,
       "gcms-compare.labagents.eth": 11579,
       "concierge.labagents.eth": 11580
+    }
+  },
+  "userAgents": {
+    "namespace": "agents.labagents.eth",
+    "registry": "0xC28cF94e2Ce65df03Ea4c0C3C3641d4FFAd35eFc",
+    "registrar": "0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC",
+    "agents": {
+      "spike-test.agents.labagents.eth": {
+        "owner": "0x16616060D33a22D13ECBc6916D0Ab6154c07FD76",
+        "agent": "0x903EBd57663C7D6aA1DD6e8035f3c168CB9EDeB1",
+        "resolver": "0x38b5eb95ad3ff7bED3e001dFF1795f3914491DD6"
+      },
+      "e2e-lab.agents.labagents.eth": {
+        "owner": "0xaBaf7aE7092D177AEe4ab971fA3EdB8bB9c0BBDA",
+        "agent": "0x555dfeC04B9055f68c2bF621edA0B67EB46f8C37",
+        "resolver": "0xa22da968009E88C6cacE6B993Bf5BC9E29B9aF59"
+      }
     }
   }
 }

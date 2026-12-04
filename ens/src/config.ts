@@ -65,6 +65,15 @@ export function agentWalletClient() {
   return createWalletClient({ account, chain, transport: http(process.env.RPC_URL || undefined) });
 }
 
+/**
+ * The server's registrar hot wallet for <label>.agents.<parent>: ENS_REGISTRAR_KEY here, or the
+ * one in ../web/.env.agents (git-ignored). It may only register names in that namespace.
+ */
+export function registrarWalletClient() {
+  const account = privateKeyToAccount(privateKey("ENS_REGISTRAR_KEY", "../web/.env.agents"));
+  return createWalletClient({ account, chain, transport: http(process.env.RPC_URL || undefined) });
+}
+
 export function explorerTx(hash: string): string {
   return `${chain.blockExplorers?.default.url ?? "https://sepolia.etherscan.io"}/tx/${hash}`;
 }

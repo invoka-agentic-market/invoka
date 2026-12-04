@@ -64,6 +64,10 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 | `UNISWAP_SWAP_TX` | Optional public Base Sepolia hash of a real agent swap, shown on `/transparency` and on the run page's agent card. The recorded one is in `web/deployments/uniswap-base-sepolia.json` |
 | `UNISWAP_API_KEY` | Optional Uniswap Trading API key from developers.uniswap.org. Adds a Trading API quote next to each swap and on `/transparency`. Keep it server-side |
 | `AGENT_ENS_UPDATES=1` | Lets the buyer agent write `xyz.invoka.last-purchase` on its own ENS name after a settled payment. It needs Sepolia ETH for gas |
+| `USER_AGENTS=1` | Optional. Lets signed-in users create their own buyer agent, `<label>.agents.labagents.eth` (see [ens-agents.md](ens-agents.md#per-user-agents)). Unset: everyone uses the house agent, exactly as before. Needs the next two settings and the private Blob store |
+| `AGENT_KEYS_SECRET` | Secret, at least 32 characters (for example `openssl rand -base64 32`). Encrypts the user agents' keys. Use its own value per environment and never change it while agents hold funds: their keys could no longer be read |
+| `ENS_REGISTRAR_KEY` | Secret. The registrar hot wallet `0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC` on Sepolia. It may only register names under `agents.labagents.eth`. Keep it funded with a little SepoliaETH (it stops below 0.0003) |
+| `USER_AGENT_MAX_CAP` | Optional. Highest limit per run for a user's agent, in USDC (default `2.00`) |
 | `FACILITATOR_FALLBACK_URLS` | API only. Comma-separated x402 facilitators tried after the main one. Default `https://facilitator.payai.network` |
 
 Upload credentials to Vercel Preview and Production as sensitive variables. The production origin, backend binding and storage credentials come from the existing Vercel project configuration. The ENS signer stays in the owner’s local environment, and local ports and filesystem paths apply only to local runs.

@@ -254,6 +254,36 @@ All transactions (also in [ens/deployments/sepolia.json](ens/deployments/sepolia
 
 The payments behind 16, 17 and 22 are x402 USDC transfers on Base Sepolia: [gcms-compare](https://sepolia.basescan.org/tx/0xe6929649383d8ec102bc196d967dd68343ae33c37adbc8b42c0cc411ef2d2e44), [gcms-identify](https://sepolia.basescan.org/tx/0x273a874c8e3c315464dfb199ce9a1d778114c224657b828bfaf13cd8cdfb205c) and [gcms-profile over A2A](https://sepolia.basescan.org/tx/0x98e503179461876253d294a2eecdecc0a4e9929bf73189836cd11065b0c8ea61) ([report](https://invoka-iota.vercel.app/reports/c51411953eb64e1e)). Details and limits are in [docs/ens-agents.md](docs/ens-agents.md).
 
+## Your own agent
+
+By default one house agent, `concierge.labagents.eth`, pays for everyone. With `USER_AGENTS=1`, a signed-in user can create their own buyer agent from the "Your buyer agent" card in `/app`:
+
+1. Pick a name, for example `my-lab`, and a limit per run (0.50, 1.00 or 2.00 USDC). The card checks on ENS that the name is free.
+2. The server makes a new wallet for the agent and registers **`my-lab.agents.labagents.eth`**. The name is owned by the user's wallet. It resolves to the agent's wallet and holds the limit (`xyz.invoka.max-per-run`) and the ENSIP-31 payment preference.
+3. The user funds the agent's address with test USDC on Base Sepolia ([Circle faucet](https://faucet.circle.com)), plus a little ETH only if they want it to buy USDC on Uniswap first.
+4. From then on, the user's runs are paid by their own agent, never above its limit. After each paid run the agent writes the purchase to its own name with its own key.
+5. **Withdraw** sends all its USDC and ETH back to the user's wallet.
+
+How it stays safe:
+
+- `agents.labagents.eth` has its own subname registry. The server's registrar wallet may only register new names there. It holds no role on `labagents.eth`'s registry or resolver, so it can never change the services (`gcms-*`) or the house agent. A simulated attempt reverts.
+- Each agent name has its own resolver. The user's wallet holds every role on it. The agent's key may set only `xyz.invoka.last-purchase`, and only on its own name, because the resolver serves only that name. The registrar keeps no role on it.
+- The agent's key is made on the server and stored encrypted (AES-256-GCM with `AGENT_KEYS_SECRET`) in the app's private Blob store. It is never logged and no API returns it. One agent per wallet.
+- Users without their own agent keep using the house agent. With `USER_AGENTS` unset, the app behaves exactly as before.
+
+Proof on Sepolia and Base Sepolia (December 4, 2026), through the local app with a throwaway wallet that signed in like a browser:
+
+| Step | Transaction |
+| --- | --- |
+| Create `agents.labagents.eth`, its registry `0xC28c…5eFc`, the registrar's role (owner, 5 txs) | [registry](https://sepolia.etherscan.io/tx/0x8dedb91aff97e20fa84c21fb10e9e0a4c143823f3b690fc351bd96ee0a245a47), [name](https://sepolia.etherscan.io/tx/0xd2956619a398c642173f87ccab84382d9d23e7872c739eedaa76883add674f75), [parent](https://sepolia.etherscan.io/tx/0x38a330e63d86d0204542210a2f688380e217148164a82125414129f67bd9b602), [description](https://sepolia.etherscan.io/tx/0x3e903c5e8c45b0e886870418ae42b6590d3eb6a96ef5636dfc19ee9510b4a7e6), [registrar gas](https://sepolia.etherscan.io/tx/0x6524ee83f173f0cc20ce3b21a866b817fa6de0b0d795ca2d30a6780fef595bcf) |
+| `POST /api/agents` creates `e2e-lab.agents.labagents.eth`: its resolver, the name, Sepolia gas for the agent | [resolver](https://sepolia.etherscan.io/tx/0x567521a9cd8cd9989428fc894e91d8361938597594b385f98f9f2c8f5b67d76e), [name](https://sepolia.etherscan.io/tx/0xf3192de8cc5726deda37ecc35f46cfa76fd90a0c87d7feb8df02c21bb4a49165), [gas](https://sepolia.etherscan.io/tx/0xb07ab37d2ad91d9f3c12dc7efb622f5703e126040d5c4112cdf21d81f85b279a) |
+| Fund the agent: 1 USDC and 0.0005 ETH | [USDC](https://sepolia.basescan.org/tx/0xd20979d097dc0eac745588f0bd96d91efbb202494996069795249225f2e06800), [ETH](https://sepolia.basescan.org/tx/0x023ac23b9e93312b029a27eca95ddec683c07bac728b7210596be0e3a4844d33) |
+| One paid `gcms-profile` run: 0.50 USDC from the user's agent to the payee | [settlement](https://sepolia.basescan.org/tx/0xa6bf32995c89ea0bb5337e1eaf60bb331af962846b51862a0b24d32465e8d33b) |
+| The agent records the purchase on `e2e-lab.agents.labagents.eth` with its own key | [record](https://sepolia.etherscan.io/tx/0xa66aa0e498c3059c161a5bed16d7b9fd157e30f1b49d12027b7185e1c8bda0a4) |
+| Withdraw: 0.50 USDC and the ETH back to the user's wallet | [USDC](https://sepolia.basescan.org/tx/0x88271e71cdfbd18f7e727a79908878d9ee7fba1a3e620d41505d47d0eb222795), [ETH](https://sepolia.basescan.org/tx/0x2b8c7bb4ef2e5f50577f806f0aa43e2ca0451b6d9fae2fa512d41b2bd646dc50) |
+
+Details, the access-control checks and the limits are in [docs/ens-agents.md](docs/ens-agents.md#per-user-agents).
+
 ## Repository layout
 
 ```
@@ -294,6 +324,8 @@ Open http://localhost:3000. Before the records are on ENS, the app shows the rec
    **My analyses** lists every run done for your address.
 5. Ask the agent, or pick a service, add the `.mzML` file(s) and click **Run · agent pays …**.
    The timeline shows each step: found on ENS → HTTP 402 → checked against ENS → signed → settled (Basescan link).
+6. Optional: with `USER_AGENTS=1`, `AGENT_KEYS_SECRET` and `ENS_REGISTRAR_KEY` set, create your own agent from the
+   "Your buyer agent" card (see [Your own agent](#your-own-agent)).
 
 ## AI-written report
 

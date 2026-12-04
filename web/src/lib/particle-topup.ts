@@ -57,8 +57,11 @@ let inflight: Promise<TopUp | null> | null = null;
 /**
  * If the agent holds less ETH than the threshold, ask the governed account for a top-up (or report the
  * request that is already open). Returns null when it is off, not needed, or anything fails.
+ * Only the house agent holds the buyer role on the lab's account: a user's own agent (`payer.kind`
+ * "user") is funded by its owner, so it never asks.
  */
-export function requestTopUpIfLow(): Promise<TopUp | null> {
+export function requestTopUpIfLow(payer?: { kind: "house" | "user" }): Promise<TopUp | null> {
+  if (payer && payer.kind !== "house") return Promise.resolve(null);
   const config = topUpConfig();
   const agent = agentAccount();
   if (!config.enabled || !config.account || !agent) return Promise.resolve(null);

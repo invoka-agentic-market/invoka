@@ -1,9 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { normalize } from "viem/ens";
+import { getAgentFor, houseAgent, userAgentsReady, type BuyerAgent } from "@/lib/buyer";
 import { ensClient } from "@/lib/ens";
 import { topUpConfig } from "@/lib/particle";
+import { getSessionAddress } from "@/lib/session";
 import { fundingMode, labClient, verifySwap } from "@/lib/sponsor-chain";
-import { agent, agentBalance } from "@/lib/x402";
+import { ensAppUrl } from "@/lib/user-agents/ens";
+import { agentBalance } from "@/lib/x402";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,9 +27,20 @@ async function fundingSwap() {
   return recordedSwap.value;
 }
 
-/** The buyer agent: its ENS name, address, balances, spending cap and what each sponsor integration will do. */
-export async function GET(): Promise<NextResponse> {
-  if (!agent.enabled) return NextResponse.json({ enabled: false, name: agent.name });
+/**
+ * The buyer agent that pays for this visitor: their own agent (USER_AGENTS=1, once created) or the
+ * house agent. Its ENS name, address, balances, spending cap and what each integration will do.
+ */
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  let agent: BuyerAgent;
+  try {
+    agent = await getAgentFor(getSessionAddress(request));
+  } catch {
+    agent = houseAgent();
+  }
+  const own = agent.kind === "user";
+  const common = { kind: agent.kind, userAgents: userAgentsReady() };
+  if (!agent.account) return NextResponse.json({ ...common, enabled: false, name: agent.name });
   let ensAddress: string | null = null;
   try {
     ensAddress = (await ensClient.getEnsAddress({ name: normalize(agent.name) })) ?? null;
@@ -34,15 +48,18 @@ export async function GET(): Promise<NextResponse> {
     ensAddress = null;
   }
   const [balance, swap, ethWei] = await Promise.all([
-    agentBalance(PAYMENT_TOKEN),
-    fundingSwap(),
-    agent.address ? labClient.getBalance({ address: agent.address as `0x${string}` }).catch(() => null) : null,
+    agentBalance(PAYMENT_TOKEN, undefined, agent.address),
+    own ? null : fundingSwap(),
+    agent.address ? labClient.getBalance({ address: agent.address }).catch(() => null) : null,
   ]);
   const topUp = topUpConfig();
   return NextResponse.json({
+    ...common,
     enabled: true,
     name: agent.name,
     address: agent.address,
+    owner: agent.owner ?? null,
+    ensApp: ensAppUrl(agent.name),
     // True when the agent's ENS name points to the key it pays with.
     nameVerified: Boolean(ensAddress && agent.address && ensAddress.toLowerCase() === agent.address.toLowerCase()),
     balance,
@@ -58,7 +75,9 @@ export async function GET(): Promise<NextResponse> {
     ethBalanceWei: ethWei === null ? null : ethWei.toString(),
     // AGENT_ENS_UPDATES=1: the agent writes each settled purchase to its own ENS name.
     ensUpdates: process.env.AGENT_ENS_UPDATES === "1",
-    // AGENT_TOPUP=bloxchain: when low on ETH, the agent asks the lab's governed account (owner approves).
-    topUp: { enabled: topUp.enabled, belowWei: topUp.belowWei.toString(), account: topUp.account },
+    // AGENT_TOPUP=bloxchain: when low on ETH, the house agent asks the lab's governed account (owner approves).
+    topUp: own
+      ? { enabled: false, belowWei: "0", account: null }
+      : { enabled: topUp.enabled, belowWei: topUp.belowWei.toString(), account: topUp.account },
   });
 }

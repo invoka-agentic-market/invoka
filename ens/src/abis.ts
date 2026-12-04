@@ -28,6 +28,8 @@ export const permissionedResolverAbi = parseAbi([
   "function grantSetterRoles(bytes setter, address account) returns (bool)",
   "function decodeSetter(bytes setter) pure returns (bytes arg, uint256 resource, uint256 roleBitmap)",
   "function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)",
+  "function roles(uint256 resource, address account) view returns (uint256)",
+  "function revokeRootRoles(uint256 roleBitmap, address account) returns (bool)",
   ...ensV2Errors,
 ]);
 
@@ -53,8 +55,19 @@ export const userRegistryAbi = parseAbi([
   "function findExpiry(string label) view returns (uint64)",
   "function getResolver(string label) view returns (address)",
   "function hasRootRoles(uint256 roleBitmap, address account) view returns (bool)",
+  "function roles(uint256 resource, address account) view returns (uint256)",
+  "function grantRootRoles(uint256 roleBitmap, address account) returns (bool)",
+  "function findTokenId(string label) view returns (uint256)",
+  "function getResource(uint256 anyId) view returns (uint256)",
+  "function getSubregistry(string label) view returns (address)",
+  "function setResolver(uint256 anyId, address resolver)",
   ...ensV2Errors,
 ]);
+
+/** Subname registry roles (contracts-v2 RegistryRolesLib). */
+export const ROLE_REGISTRAR = 1n << 0n;
+export const ROLE_SET_RESOLVER = 1n << 24n;
+export const ROLE_SET_RESOLVER_ADMIN = ROLE_SET_RESOLVER << 128n;
 
 export const verifiableFactoryAbi = parseAbi([
   "function deployProxy(address implementation, uint256 salt, bytes data) returns (address)",
@@ -90,5 +103,6 @@ export const identityRegistryAbi = parseAbi([
 
 /** Permissioned Resolver role bits (https://docs.ens.domains/ensv2/permissioned-resolver). */
 export const ROLE_SET_TEXT = 1n << 4n;
+export const ROLE_SET_TEXT_ADMIN = ROLE_SET_TEXT << 128n;
 /** Every role plus its admin role, as in the ENS docs examples. */
 export const ALL_ROLES = BigInt("0x" + "1".repeat(64));
