@@ -166,7 +166,9 @@ Each refused write reverts with `EACUnauthorizedAccountRoles` (or `LabelAlreadyR
 - There is no key export. Withdraw is the way out.
 - Creation is rate-limited per server instance only (about 10 per 10 minutes, one try per wallet every 30 seconds). The registrar pays about 3.5M gas plus 0.00005 SepoliaETH per agent; it stops creating below 0.0003 SepoliaETH.
 - Agent records in Blob are kept per environment: an agent made on a Preview deployment is not seen in Production, but its ENS name is taken.
-- Withdraw leaves a little ETH dust (gas reserve) and does not move the agent's Sepolia ETH.
+- Withdraw leaves a little ETH dust (gas reserve) and does not move the agent's Sepolia ETH. A withdrawal during a paid run can make that run's settlement fail; the run is then not charged.
+- Locks and the rate limit live in one server instance. Two Vercel instances could send registrar transactions at the same time; a nonce clash is retried once, then the user posts again.
+- The Blob storage path was not exercised in this test (local folder only).
 - Agent names have no ERC-8004 identity yet.
 
 ## Undo

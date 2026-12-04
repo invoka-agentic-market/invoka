@@ -39,6 +39,8 @@ test("spending limit: the ENS record, never above the cap, stored choice as fall
   assert.equal(effectiveMaxPerRun(null, "1.00", "2.00"), "1.00");
   assert.equal(effectiveMaxPerRun("lots", "1.00", "2.00"), "1.00");
   assert.equal(effectiveMaxPerRun("-1", "0.50", "2.00"), "0.50");
+  assert.equal(effectiveMaxPerRun("0.125", "1.00", "2.00"), "0.125");
+  assert.equal(effectiveMaxPerRun("1", "1.00", "2.00"), "1.00");
 });
 
 test("resolver salt depends on owner and agent", () => {

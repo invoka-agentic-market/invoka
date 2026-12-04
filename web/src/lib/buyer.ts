@@ -65,7 +65,9 @@ export function effectiveMaxPerRun(ensValue: string | null, stored: string, cap 
   const capUnits = parse(cap) ?? parseUnits("2", 6);
   const chosen = parse(ensValue) ?? parse(stored) ?? capUnits;
   const units = chosen < capUnits ? chosen : capUnits;
-  return Number(formatUnits(units, 6)).toFixed(2);
+  // Exact (never rounded up), with at least two decimals: "0.5" → "0.50", "0.125" stays "0.125".
+  const [whole, frac = ""] = formatUnits(units, 6).split(".");
+  return `${whole}.${frac.padEnd(2, "0")}`;
 }
 
 // Ready agents, per server instance: the name and key never change once registered.
