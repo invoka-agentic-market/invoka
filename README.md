@@ -110,7 +110,6 @@ docs/   Reference, deployment, sponsor runbooks
 | [docs/ens-agents.md](docs/ens-agents.md) | How the agents live on ENSv2 |
 | [docs/agents.md](docs/agents.md) | How an AI agent uses the services |
 | [docs/market.md](docs/market.md) | Listing a third-party service |
-| [docs/video-script.md](docs/video-script.md) | The demo video, shot by shot |
 | [FEEDBACK.md](FEEDBACK.md) | Notes for the Uniswap and Bloxchain teams |
 | [AGENTS.md](AGENTS.md) | Repository ownership and verification |
 
