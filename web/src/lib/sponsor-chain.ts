@@ -34,11 +34,10 @@ export const FEE_TIERS = [100, 500, 3000, 10000] as const;
 export const ANALYSIS_PRICE = BigInt(500_000); // 0.50 test USDC, six decimals
 /**
  * The most ETH one funding swap may take (quote plus slippage), before gas: AGENT_MAX_SWAP_ETH,
- * default 0.001 test ETH. That buys about 3 test USDC on the Base Sepolia pool, above the largest
- * price an agent pays per run (2.00 USDC).
+ * default 0.002 test ETH: about 6 test USDC on the Base Sepolia pool.
  */
 export const MAX_FUNDING_WEI = parseEther(
-  /^\d{1,3}(\.\d{1,18})?$/.test((process.env.AGENT_MAX_SWAP_ETH || "").trim()) ? process.env.AGENT_MAX_SWAP_ETH!.trim() : "0.001",
+  /^\d{1,3}(\.\d{1,18})?$/.test((process.env.AGENT_MAX_SWAP_ETH || "").trim()) ? process.env.AGENT_MAX_SWAP_ETH!.trim() : "0.002",
 );
 /** Room above the quote for price movement. Unused ETH is refunded in the same transaction. */
 export const SLIPPAGE_BPS = BigInt(100); // 1%

@@ -112,7 +112,7 @@ The buyer agent (`concierge.invoka.eth`) pays services with x402 in USDC on Base
 1. The service answers HTTP 402. The agent checks the request against the service's ENS records ([route.ts#L112](../web/src/app/api/run/route.ts#L112)).
 2. [`fundPayment`](../web/src/lib/swap.ts#L103) reads the agent's balance of the requested token and decides how much to buy ([`amountToBuy`](../web/src/lib/sponsor-chain.ts#L217)).
 3. [`bestExactOutputQuote`](../web/src/lib/sponsor-chain.ts#L65) gets a QuoterV2 exact-output quote from every fee tier (0.01%, 0.05%, 0.3%, 1%) at one block, and takes the cheapest pool.
-4. The quote plus 1% slippage must fit the agent's swap cap: `AGENT_MAX_SWAP_ETH`, default 0.001 ETH, about 3 test USDC (the largest price an agent pays per run is 2.00 USDC) ([`maxEthIn`](../web/src/lib/sponsor-chain.ts#L224), [cap check](../web/src/lib/swap.ts#L164)).
+4. The quote plus 1% slippage must fit the agent's swap cap: `AGENT_MAX_SWAP_ETH`, default 0.002 ETH, about 6 test USDC ([`maxEthIn`](../web/src/lib/sponsor-chain.ts#L224), [cap check](../web/src/lib/swap.ts#L164)).
 5. One transaction to SwapRouter02: `multicall(deadline, [exactOutputSingle, refundETH])`, paid in ETH, with the agent as recipient ([`fundingSwapCall`](../web/src/lib/sponsor-chain.ts#L232)). It is simulated right before it is sent ([swap.ts#L187](../web/src/lib/swap.ts#L187)). The ETH actually spent is read from the pool's `Swap` event ([swap.ts#L210](../web/src/lib/swap.ts#L210)).
 6. Only then does the agent sign the x402 payment ([route.ts#L130](../web/src/app/api/run/route.ts#L130)). The run's steps and receipt show the swap with a Basescan link ([page.tsx#L1076](../web/src/app/page.tsx#L1076)). If any step fails, nothing is paid.
 
