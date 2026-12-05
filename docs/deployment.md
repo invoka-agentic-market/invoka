@@ -45,6 +45,7 @@ Limits: one .mzML or .mzML.gz file up to 24 MiB (96 MiB when expanded), five upl
 | `BLOXCHAIN_BROADCASTER_KEY` | Sensitive, server-only. The governed account's broadcaster test key, from the git-ignored `web/.env.bloxchain`. `/approvals` uses it to relay the approvals and cancels the owner signs in the browser. It can only relay what the owner signed. Without it the page is read-only |
 | `AGENT_TOPUP`, `AGENT_TOPUP_BELOW_ETH` | Optional. `bloxchain` lets the buyer agent file a top-up request on `BLOXCHAIN_DEMO_ACCOUNT` when it holds less than the threshold (default 0.0006 ETH) after a paid run. Off by default; never fails a run |
 | `AGENT_FUNDING` | `auto` (default) swaps on Uniswap only when the buyer agent is short of USDC, `swap` buys the full price before every payment, `off` never swaps. Use `swap` only when the agent holds Base Sepolia ETH |
+| `AGENT_MAX_SWAP_ETH` | Optional. The most ETH one Uniswap funding swap may spend, slippage included (default `0.001`, about 3 test USDC). The Bloxchain top-up stays 0.0003 ETH |
 | `UNISWAP_SWAP_TX` | Optional public Base Sepolia hash of a real agent swap, shown on `/transparency` and on the run page's agent card. The recorded one is in `web/deployments/uniswap-base-sepolia.json` |
 | `UNISWAP_API_KEY` | Optional Uniswap Trading API key from developers.uniswap.org. Adds a Trading API quote next to each swap and on `/transparency`. Keep it server-side |
 | `AGENT_ENS_UPDATES=1` | Lets the buyer agent write `xyz.invoka.last-purchase` on its own ENS name after a settled payment. It needs Sepolia ETH for gas |

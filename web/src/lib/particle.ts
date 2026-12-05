@@ -23,7 +23,7 @@ import {
   BaseError, ContractFunctionRevertedError, decodeFunctionData, getAddress, isAddress, isHash, keccak256, parseAbi,
   parseEther, stringToHex, type Address, type Hash, type TransactionReceipt,
 } from "viem";
-import { labChain, labClient, MAX_FUNDING_WEI } from "@/lib/sponsor-chain";
+import { labChain, labClient } from "@/lib/sponsor-chain";
 
 export const particleNetwork = resolveOfficialNetwork(official as OfficialAddressesFile, labChain.id);
 export const particleMint = getOfficialBasicMint(particleNetwork);
@@ -57,9 +57,9 @@ export const accountAbi = parseAbi([
 ]);
 const factoryAbi = parseAbi(["function isClone(address account) view returns (bool)"]);
 
-/** One top-up: a run's funding cap (0.0003 ETH), the same amount the operator demo requests. */
-export const TOPUP_WEI = MAX_FUNDING_WEI;
-const DEFAULT_TOPUP_BELOW = "0.0006"; // two funding swaps
+/** One top-up: 0.0003 ETH, the amount the operator demo requests and the most the Approvals page approves. */
+export const TOPUP_WEI = parseEther("0.0003");
+const DEFAULT_TOPUP_BELOW = "0.0006"; // two 0.50 USDC funding swaps
 
 /**
  * The agent's in-app top-up requests (particle-topup.ts). AGENT_TOPUP=bloxchain turns them on, with

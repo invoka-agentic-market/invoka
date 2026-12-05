@@ -46,7 +46,7 @@ assert.equal(amountToBuy("swap", n(0), n(0)), n(0), "nothing to pay, nothing to 
 assert.equal(SLIPPAGE_BPS, n(100));
 assert.equal(maxEthIn(n(10_000)), n(10_100), "1% slippage");
 assert.equal(maxEthIn(n(10_001)), n(10_102), "rounds up");
-assert.ok(maxEthIn(n(297_029_702_970_297)) <= MAX_FUNDING_WEI && maxEthIn(n(297_100_000_000_000)) > MAX_FUNDING_WEI, "cap edge");
+assert.ok(maxEthIn((MAX_FUNDING_WEI * n(100)) / n(101)) <= MAX_FUNDING_WEI && maxEthIn(MAX_FUNDING_WEI) > MAX_FUNDING_WEI, "cap edge");
 for (const address of [UNISWAP.factory, UNISWAP.quoterV2, UNISWAP.swapRouter02, UNISWAP.weth, USDC]) assert.equal(getAddress(address), address);
 console.log("✓ funding rules: modes, shortfall, slippage, cap, checksummed addresses");
 
@@ -115,7 +115,9 @@ process.env.AGENT_FUNDING = "swap";
 await assert.rejects(pay(usdcAmount, "eip155:1"), refused(/Base Sepolia only/));
 await assert.rejects(pay("-1"), refused(/invalid token or amount/));
 await assert.rejects(pay(usdcAmount, FUNDING_NETWORK, "0x1234"), refused(/invalid token or amount/));
-await assert.rejects(pay(parseUnits("2", 6)), refused(/above the agent's swap cap/));
+// An amount whose quote is surely above the cap (whatever AGENT_MAX_SWAP_ETH is), so this can never send.
+const overCap = usdcAmount * (MAX_FUNDING_WEI / quote.amountIn + n(2));
+await assert.rejects(pay(overCap), refused(/above the agent's swap cap/));
 // Only with exactly 0 ETH: then the ETH guard must stop the swap (it can never send).
 if (eth === n(0)) await assert.rejects(pay(usdcAmount), refused(/holds 0 ETH\. Nothing was paid\./));
 console.log("✓ fundPayment: off, auto, other networks, malformed requests, over the cap" + (eth === n(0) ? ", no ETH" : ""));
