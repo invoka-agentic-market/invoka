@@ -1,32 +1,43 @@
 # Invoka
 
-**Call any analysis service by its ENS name, and let an agent pay for it.**
+**Agents that check what they buy before they pay.**
 
 [Live app](https://invoka-iota.vercel.app) · [Transparency page](https://invoka-iota.vercel.app/transparency) · [Full reference](docs/reference.md)
 
-Every service is an ENS name. The name's records hold the price, the wallet that gets
-paid, the endpoints to call, and a SHA-256 of the exact code that will run. A buyer
-agent reads those records, checks the service's payment request against them, pays for
-one run in USDC with x402, and writes the purchase back onto its own ENS name. Nothing
-is hardcoded and nothing is hidden: anyone can read the same records and the same receipts.
+Agents are starting to pay other agents, and today they pay blindly: a service asks for
+money and the buyer has no way to know what it is paying for. In Invoka every service is an
+ENS name, and the name commits to everything: the price, the wallet that gets paid, the
+endpoints, and a SHA-256 of the exact code that will run.
 
-The analyses here are laboratory ones because that is the data we know. The marketplace
-itself is domain-agnostic. A service is just a name with a price, an endpoint and a code
-hash, so the same machinery works for any analysis someone will pay for, one run at a time.
+Before it signs anything, the buyer agent runs four checks:
+
+1. **The name resolves** to a payee, a price and a payment token.
+2. **The running code is the code on ENS**: the hash the service reports equals `xyz.invoka.code`.
+3. **The x402 request matches ENS**: same price, payee, network and token.
+4. **The price is within the agent's cap.**
+
+If any check fails, the agent refuses to pay and shows the ENS value next to the service's value.
+If all pass, it pays one run in USDC with x402 and writes the purchase back onto its own ENS
+name. The same checklist runs in the web app, the CLI, the MCP server and over A2A.
+
+Anyone can sell: an outside seller lists their own x402 endpoint as `<label>.market.invoka.eth`,
+a name their wallet owns, and buyer agents find and pay it with the same checks.
 
 ## Services
 
 Published under [`invoka.eth`](https://sepolia.app.ens.domains/invoka.eth) on Sepolia (ENSv2). The parent
 name is configurable, not hardcoded.
 
-| ENS name | What it does | Files | Price |
+| ENS name | What it does | Input | Price |
 | --- | --- | --- | --- |
 | `gcms-profile.invoka.eth` | Finds and integrates chromatographic peaks; returns a peak table | 1 | 0.50 USDC |
 | `gcms-identify.invoka.eth` | Peaks plus compound identification from an offline spectral library, with PubChem names | 1 | 1.00 USDC |
 | `gcms-compare.invoka.eth` | Compares runs: alignment, correlation, matched peaks, PCA, verdict | 2–10 | 1.00 USDC |
+| `explain-tx.invoka.eth` | Explains any EVM transaction in plain English: who sent what to whom, the decoded call, token transfers, fee | a tx hash | 0.05 USDC |
 | `ld50-fit.invoka.eth` | Dose-response curve from counted outcomes: LD50/LC50 with a 95% confidence interval | 1–6 | 0.50 USDC |
 
-Buyer agent: `concierge.invoka.eth`.
+Buyer agent: `concierge.invoka.eth`. Third-party services: `<label>.market.invoka.eth`, listed
+on the app's Market page or with `pnpm --dir ens list-service` (see [docs/market.md](docs/market.md)).
 
 ## What is built
 
@@ -36,8 +47,13 @@ Buyer agent: `concierge.invoka.eth`.
   that hash with the running code, so "code changed" is visible before anyone pays. Each
   service also has an ERC-8004 identity. `pnpm --dir ens verify` checks all of it against
   the chain and the live site.
-- **Payment with x402.** EIP-3009 USDC on Base Sepolia. The service answers 402 with its
-  terms; the agent refuses to sign if they disagree with ENS. No gas and no wallet pop-up.
+- **Payment with x402, after four checks.** EIP-3009 USDC on Base Sepolia. The service
+  answers 402 with its terms; the agent signs only if the name, the code hash, the terms and
+  its cap all check out. No gas and no wallet pop-up. `web/scripts/tamper-demo.mjs` runs a
+  service with one changed line, a higher price or another payee, and shows the refusal.
+- **An open market.** Sellers list an x402 endpoint; the server checks that its 402 asks for
+  exactly the listed terms before registering `<label>.market.invoka.eth` to the seller's
+  wallet. A seller's code hash is shown as declared, not verified.
 - **Funding with Uniswap.** Short of USDC, the agent buys exactly what it needs with ETH
   through SwapRouter02 (v3, exact output) in the same run, just before paying.
 - **Governance with Bloxchain.** The budget sits in a governed account. The agent's role
@@ -48,7 +64,8 @@ Buyer agent: `concierge.invoka.eth`.
   name, and can be withdrawn from at any time.
 - **Agent-to-agent access.** Every service is also an MCP tool and an A2A agent card, so an
   outside agent can discover, pay for and run an analysis without the web app.
-- **Real analyses.** GC-MS peak detection, identification against a 15,538-spectrum offline
+- **Real services.** `explain-tx` decodes transactions on Ethereum, Base and their testnets
+  (ERC-20/721, WETH, Uniswap routers, Multicall3, ENS, EIP-3009). GC-MS peak detection, identification against a 15,538-spectrum offline
   library, and a probit/logit dose-response fit whose confidence intervals are checked
   against base R's `glm`.
 
@@ -92,6 +109,8 @@ docs/   Reference, deployment, sponsor runbooks
 | [docs/sponsor-demo.md](docs/sponsor-demo.md) | The sponsor flow, its evidence and handoffs |
 | [docs/ens-agents.md](docs/ens-agents.md) | How the agents live on ENSv2 |
 | [docs/agents.md](docs/agents.md) | How an AI agent uses the services |
+| [docs/market.md](docs/market.md) | Listing a third-party service |
+| [docs/video-script.md](docs/video-script.md) | The demo video, shot by shot |
 | [FEEDBACK.md](FEEDBACK.md) | Notes for the Uniswap and Bloxchain teams |
 | [AGENTS.md](AGENTS.md) | Repository ownership and verification |
 
