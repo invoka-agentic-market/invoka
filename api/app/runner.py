@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tempfile
 import uuid
@@ -15,7 +16,16 @@ from vercel import blob
 from app.config import Settings
 from app.payments import PendingPayment, release, settle, verify
 from app.reports import file_sha256, save_report
-from app.services import Service, code_sha256, ens_name, run_service, summarize, validate_file_count
+from app.services import (
+    Service,
+    code_sha256,
+    ens_name,
+    run_service,
+    run_text_service,
+    summarize,
+    validate_file_count,
+    validate_text_input,
+)
 from app.storage import download_file
 
 
@@ -59,6 +69,19 @@ async def _analyze(
         for path, name in zip(paths, names)
     ]
     output = await run_service(service, paths, names, noise_threshold_percent, settings)
+    params = {"noise_threshold_percent": noise_threshold_percent, "goal": (goal or "")[:2000]}
+    return await _record(service, settings, pending, inputs, params, output, user)
+
+
+async def _record(
+    service: Service,
+    settings: Settings,
+    pending: PendingPayment | None,
+    inputs: list[dict[str, Any]],
+    params: dict[str, Any],
+    output: dict[str, Any],
+    user: str | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     # Settle only after the analysis worked: a failed run costs the caller nothing.
     payment = await settle(settings, pending, ens_name=ens_name(service, settings)) if pending else None
     report = await save_report(
@@ -67,13 +90,44 @@ async def _analyze(
         service_label=service.label,
         code_sha256=code_sha256(),
         inputs=inputs,
-        params={"noise_threshold_percent": noise_threshold_percent, "goal": (goal or "")[:2000]},
+        params=params,
         output=output,
         summary=summarize(output),
         payment=payment,
         user=user,
     )
     return report, output
+
+
+async def execute_input(
+    service: Service,
+    raw_input: Any,
+    settings: Settings,
+    payment_header: str | None = None,
+    resource_url: str = "",
+    goal: str | None = None,
+    user: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Text-input services (no files): check the input, charge, run, settle, save the report."""
+    if settings.demo_only:
+        raise ValueError("The public demo runs the bundled sample only.")
+    if not service.takes_text:
+        raise ValueError(f"{service.label} takes files, not a JSON input.")
+    values = validate_text_input(service, raw_input)  # before charging: a typo costs nothing
+    pending = await charge(service, settings, payment_header, resource_url)
+    try:
+        output = await run_text_service(service, values, settings)
+        inputs = [
+            {"name": f"{key}: {value}", "value": value,
+             "sha256": hashlib.sha256(value.encode()).hexdigest(), "bytes": len(value.encode())}
+            for key, value in values.items()
+        ]
+        params = {"input": values, "goal": (goal or "")[:2000]}
+        return await _record(service, settings, pending, inputs, params, output, user)
+    except Exception:
+        if pending:
+            await release(settings, pending.nonce)
+        raise
 
 
 async def execute(

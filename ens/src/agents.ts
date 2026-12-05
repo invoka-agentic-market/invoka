@@ -842,7 +842,7 @@ export async function agentRecord(f: Fleet, opts: RunOptions & { service?: strin
 // ---------------------------------------------------------------- A2A (after the deploy)
 
 /** Files hashed into xyz.invoka.code (api/app/services.py, _CODE_FILES). */
-const CODE_FILES = ["gcms.py", "comparison.py", "mona.py", "pubchem.py", "services.py", "library.py", "doseresponse.py", "spectral_library/gcms_ei_library.json"];
+const CODE_FILES = ["gcms.py", "comparison.py", "mona.py", "pubchem.py", "services.py", "library.py", "doseresponse.py", "txexplain.py", "spectral_library/gcms_ei_library.json"];
 
 /** xyz.invoka.code of the analysis code in this checkout, or null outside a full checkout. */
 export function localCodeHash(dir = "../api/app"): string | null {

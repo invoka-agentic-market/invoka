@@ -14,12 +14,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.ai_report import AIReportError, short_ai_summary
 from app.config import Settings
 from app.payments import X402_VERSION, accepts
 from app.doseresponse import analyze_dose_response_files
 from app.gcms import analyze_gcms_files
 from app.library import identify_peaks, library_info
 from app.pubchem import add_pubchem_results
+from app.txexplain import CHAINS, explain_transaction, normalize_chain, normalize_hash, summarize_tx
 
 # Prefix for our own ENS text record keys (reverse-domain style).
 # Change it together with the project name.
@@ -31,8 +33,19 @@ _APP_DIR = Path(__file__).resolve().parent
 # does not match it), so this hash also pins the library version.
 _CODE_FILES = (
     "gcms.py", "comparison.py", "mona.py", "pubchem.py", "services.py", "library.py",
-    "doseresponse.py", "spectral_library/gcms_ei_library.json",
+    "doseresponse.py", "txexplain.py", "spectral_library/gcms_ei_library.json",
 )
+
+
+@dataclass(frozen=True)
+class InputField:
+    """One value a text-input service takes (instead of files)."""
+
+    name: str
+    description: str
+    required: bool = True
+    enum: tuple[str, ...] = ()
+    example: str = ""
 
 
 @dataclass(frozen=True)
@@ -50,10 +63,16 @@ class Service:
     input_format: str = "mzML or mzML.gz"
     # What to call the input in messages and ENS records.
     input_type: str = "mzML"
+    # Text-input services (no files): the JSON fields of {"input": {...}}.
+    fields: tuple[InputField, ...] = ()
 
     @property
     def file_word(self) -> str:
         return "mzML file" if self.kind == "gcms" else "data file"
+
+    @property
+    def takes_text(self) -> bool:
+        return bool(self.fields)
 
 
 SERVICES: dict[str, Service] = {
@@ -106,6 +125,27 @@ SERVICES: dict[str, Service] = {
             input_format="CSV, TSV or Excel (.xlsx) table",
             input_type="table",
         ),
+        Service(
+            label="explain-tx",
+            title="Explain a transaction",
+            description=(
+                "Explains one EVM transaction in plain English: who sent what to whom, the decoded "
+                "function call, token transfers with symbols and amounts, ENS names, status and fee. "
+                "Ethereum, Base, Sepolia and Base Sepolia."
+            ),
+            min_files=0,
+            max_files=0,
+            price="0.05",
+            kind="txexplain",
+            input_format="transaction hash (+ optional chain)",
+            input_type="text",
+            fields=(
+                InputField("tx_hash", "Transaction hash: 0x followed by 64 hex characters.",
+                           example="0x4779ae8c84da78d5250a0fd0eaf5c2746dfc42c24bcc5048b9d9032bfd837616"),
+                InputField("chain", "Which chain. Leave empty to look on all of them.", required=False,
+                           enum=tuple(CHAINS), example="base-sepolia"),
+            ),
+        ),
     )
 }
 
@@ -137,9 +177,55 @@ def service_urls(service: Service, settings: Settings) -> dict[str, str]:
         "a2a": f"{base}/a2a",
         "a2a_card": f"{base}/.well-known/agent-card.json",
     }
-    if not settings.demo_only:
+    if settings.demo_only:
+        return urls
+    if service.takes_text:
+        # No files: one JSON route, {"input": {...}}.
+        urls["run"] = urls["run_input"] = f"{base}/run-input"
+    else:
         urls["run_from_urls"] = f"{base}/run-from-urls"
     return urls
+
+
+def input_spec(service: Service) -> dict[str, Any]:
+    """JSON schema-ish description of a text-input service's fields."""
+    return {
+        f.name: {
+            "type": "string",
+            "required": f.required,
+            "description": f.description,
+            **({"enum": list(f.enum)} if f.enum else {}),
+            **({"example": f.example} if f.example else {}),
+        }
+        for f in service.fields
+    }
+
+
+def validate_text_input(service: Service, raw: Any) -> dict[str, str]:
+    """The normalized {"field": value} of a text-input service. Raises ValueError."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{service.label} takes a JSON object: {{\"input\": {{{', '.join(f.name for f in service.fields)}}}}}.")
+    unknown = set(raw) - {f.name for f in service.fields}
+    if unknown:
+        raise ValueError(f"{service.label} does not take {', '.join(sorted(unknown))}.")
+    values: dict[str, str] = {}
+    for f in service.fields:
+        value = raw.get(f.name)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            if f.required:
+                raise ValueError(f"{service.label} needs {f.name}: {f.description}")
+            continue
+        if not isinstance(value, (str, int)):
+            raise ValueError(f"{f.name} must be text.")
+        values[f.name] = str(value).strip()[:200]
+    if service.kind == "txexplain":
+        values["tx_hash"] = normalize_hash(values["tx_hash"])
+        chain = normalize_chain(values.get("chain"))
+        if chain:
+            values["chain"] = chain
+        else:
+            values.pop("chain", None)
+    return values
 
 
 def manifest(service: Service, settings: Settings) -> dict[str, Any]:
@@ -152,7 +238,8 @@ def manifest(service: Service, settings: Settings) -> dict[str, Any]:
         "kind": service.kind,
         "code_sha256": code_sha256(),
         "input": {
-            "mode": "demo" if settings.demo_only else "upload",
+            "mode": "demo" if settings.demo_only else ("text" if service.takes_text else "upload"),
+            "fields": input_spec(service) if service.takes_text and not settings.demo_only else None,
             "format": "bundled synthetic mzML" if settings.demo_only else service.input_format,
             "min_files": 0 if settings.demo_only else service.min_files,
             "max_files": 0 if settings.demo_only else service.max_files,
@@ -216,6 +303,17 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
             f"or POST to {run_url} with an empty body. "
             "The report includes the input, result and analysis code hashes."
         )
+    elif service.takes_text:
+        input_type, run_url = service.input_type, urls["run_input"]
+        example = json.dumps({"input": {f.name: f.example for f in service.fields if f.example}})
+        agent_context = (
+            f"{service.title}. {service.description} "
+            f"Input: JSON {example} (fields: "
+            + "; ".join(f"{f.name}{'' if f.required else ' (optional)'}: {f.description}" for f in service.fields)
+            + f"). Call the MCP tool run_service with service=\"{service.label}\" and input={{...}}, "
+            f"or POST that JSON to {run_url}. "
+            "Every run returns a report with input and result hashes."
+        )
     else:
         input_type, run_url = service.input_type, urls["run_from_urls"]
         agent_context = (
@@ -237,6 +335,9 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         "files": files,
         "run": run_url,
     }
+    if service.takes_text and not settings.demo_only:
+        # Field names; "?" marks an optional one.
+        compact["fields"] = ",".join(f.name + ("" if f.required else "?") for f in service.fields)
     records = {
         "description": service.description,
         "url": urls["manifest"],
@@ -326,6 +427,11 @@ def ens_records(settings: Settings) -> dict[str, Any]:
 
 
 def validate_file_count(service: Service, count: int) -> None:
+    if service.takes_text:
+        raise ValueError(
+            f"{service.label} takes no files: POST JSON {{\"input\": {{...}}}} to "
+            f"/services/{service.label}/run-input (fields: {', '.join(f.name for f in service.fields)})."
+        )
     if count < service.min_files or count > service.max_files:
         expected = (
             f"exactly {service.min_files}"
@@ -371,9 +477,50 @@ async def run_service(
     return output
 
 
+TX_SUMMARY_PROMPT = """You explain blockchain transactions to people who are not developers.
+
+You get the facts of one transaction, already decoded. Write 2 to 4 short sentences of plain
+English: what happened, who was involved (use the names given), what moved and what it cost.
+Rules:
+- Use only the facts given. Never invent amounts, names, purposes or prices.
+- If the purpose is not clear from the facts, say what happened, not why.
+- No Markdown headings, no bullet lists, no hex unless it is the only name for something."""
+
+
+async def run_text_service(service: Service, values: dict[str, str], settings: Settings) -> dict[str, Any]:
+    """Run a text-input service (no files) and return the full output dict."""
+    if service.kind != "txexplain":
+        raise RuntimeError(f"{service.label} has no text runner.")
+    output = await explain_transaction(settings, values["tx_hash"], values.get("chain"))
+    results = output["results"]
+    results["ai_summary"] = await _tx_ai_summary(results, settings)
+    return output
+
+
+async def _tx_ai_summary(results: dict[str, Any], settings: Settings) -> dict[str, Any] | None:
+    """A short AI summary on top of the explanation; the explanation stands without it."""
+    if not settings.tx_ai_summary or "standard" not in settings.ai_providers:
+        return None
+    facts = {
+        "headline": results.get("headline"),
+        "explanation": results.get("explanation"),
+        "function": (results.get("call") or {}).get("signature"),
+    }
+    try:
+        model, text = await short_ai_summary(
+            settings, TX_SUMMARY_PROMPT, "Explain this transaction.\n\n" + json.dumps(facts, indent=2)
+        )
+    except AIReportError as exc:
+        return {"model": settings.ai_model, "text": None,
+                "error": f"No AI summary this time ({exc}). The explanation above is complete without it."}
+    return {"model": model, "text": text}
+
+
 def summarize(output: dict[str, Any], top_n: int = 15) -> dict[str, Any]:
     """Small, agent-friendly summary of a full result (no chromatogram arrays)."""
     results = output.get("results", {})
+    if results.get("kind") == "tx_explanation":
+        return summarize_tx(results)
     if results.get("samples") and "estimate" in (results["samples"][0] or {}):
         return _summarize_dose_response(results)
     matches = {
