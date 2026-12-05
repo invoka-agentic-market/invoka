@@ -1,6 +1,6 @@
 # ENSv2 agents
 
-How Invoka's agents live on ENSv2 (Sepolia): what is on chain, the commands that put it there, the A2A proof run and the limits. The [README](../README.md#ensv2-agents-proof-for-judges) lists every transaction.
+How Invoka's agents live on ENSv2 (Sepolia): what is on chain, the commands that put it there, the A2A proof run and the limits. The [README](reference.md#ensv2-agents-proof-for-judges) lists every transaction.
 
 ## On chain
 

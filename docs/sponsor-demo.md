@@ -30,7 +30,7 @@ Use short branches with one owner per file. Coordinate API JSON field changes wi
 
 ## Operator sequence (Bloxchain, Base Sepolia)
 
-Done on December 4, 2026; every hash is in `web/deployments/bloxchain-base-sepolia.json` and the README's [Bloxchain section](../README.md#sponsor-integrations-bloxchain). Run from `web/` in the main checkout. Keys come from `web/.env` (`AGENT_PRIVATE_KEY`), `ens/.env` (`PRIVATE_KEY`, the owner) and the git-ignored `web/.env.bloxchain` (broadcaster, recovery and outsider test wallets); the script prints addresses only. Without `--send` each step only simulates.
+Done on December 4, 2026; every hash is in `web/deployments/bloxchain-base-sepolia.json` and the README's [Bloxchain section](reference.md#sponsor-integrations-bloxchain). Run from `web/` in the main checkout. Keys come from `web/.env` (`AGENT_PRIVATE_KEY`), `ens/.env` (`PRIVATE_KEY`, the owner) and the git-ignored `web/.env.bloxchain` (broadcaster, recovery and outsider test wallets); the script prints addresses only. Without `--send` each step only simulates.
 
 ```bash
 cd web
