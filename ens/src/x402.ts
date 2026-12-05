@@ -2,11 +2,11 @@
  * x402 buyer (protocol v2, "exact" scheme, EIP-3009) for the CLI and MCP server.
  *
  * With AGENT_PRIVATE_KEY set, this process is a paying agent: when a service
- * answers 402, it checks the request against the service's ENS records (addr,
- * price, payment network and token) and its own cap, then signs a USDC
+ * answers 402, it runs the four pre-payment checks (trust.ts, via checkService in
+ * discovery.ts: name, running code hash, 402 terms, cap) and only then signs a USDC
  * authorization. The facilitator settles it; the agent pays no gas.
  */
-import { parseUnits, toHex, type Hex } from "viem";
+import { toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 export interface PaymentRequirements {
@@ -25,21 +25,15 @@ export interface PaymentRequired {
   accepts: PaymentRequirements[];
 }
 
-/** What ENS says about how a service wants to be paid. */
-export interface EnsPayment {
-  address: string | null;
-  price: string | null;
-  network?: string;
-  token?: string;
-  decimals?: number;
-}
-
 const CHAIN_IDS: Record<string, number> = { "eip155:84532": 84532, "eip155:8453": 8453 };
 
 const raw = (process.env.AGENT_PRIVATE_KEY ?? "").trim().replace(/^["']|["']$/g, "");
 const account = raw ? privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex) : null;
 export const agentAddress = account?.address ?? null;
-const MAX_PER_RUN = process.env.AGENT_MAX_PER_RUN || "2.00";
+/** The agent's largest single payment, in USDC. */
+export const MAX_PER_RUN = process.env.AGENT_MAX_PER_RUN || "2.00";
+/** The networks this agent can sign for. */
+export const NETWORKS = Object.keys(CHAIN_IDS);
 
 export const encode = (data: unknown) => Buffer.from(JSON.stringify(data)).toString("base64");
 export function decode<T>(value: string | null): T | null {
@@ -49,26 +43,6 @@ export function decode<T>(value: string | null): T | null {
   } catch {
     return null;
   }
-}
-
-/** The payment option that matches ENS and the cap, or an error saying why not. */
-export function choosePayment(required: PaymentRequired, ens: EnsPayment, name: string): PaymentRequirements {
-  if (!ens.address || !ens.price || !ens.token) {
-    throw new Error(`${name} has no addr, price or payment record on ENS; refusing to pay.`);
-  }
-  const price = parseUnits(ens.price.split(" ")[0], ens.decimals ?? 6);
-  const cap = parseUnits(MAX_PER_RUN, 6);
-  const reasons: string[] = [];
-  for (const o of required.accepts ?? []) {
-    if (o.scheme !== "exact" || !CHAIN_IDS[o.network]) { reasons.push(`unsupported ${o.scheme}/${o.network}`); continue; }
-    if (ens.network && o.network !== ens.network) { reasons.push(`network ${o.network} ≠ ENS ${ens.network}`); continue; }
-    if (o.asset.toLowerCase() !== ens.token.toLowerCase()) { reasons.push("token differs from ENS"); continue; }
-    if (o.payTo.toLowerCase() !== ens.address.toLowerCase()) { reasons.push(`payTo ${o.payTo} ≠ ENS addr ${ens.address}`); continue; }
-    if (BigInt(o.amount) !== price) { reasons.push(`amount differs from ENS price ${ens.price}`); continue; }
-    if (BigInt(o.amount) > cap) { reasons.push(`above the cap of ${MAX_PER_RUN} USDC`); continue; }
-    return o;
-  }
-  throw new Error(`Refusing to pay ${name}: ${reasons.join("; ") || "no payment options"}.`);
 }
 
 /** Sign the payment; returns the PAYMENT-SIGNATURE header value. */

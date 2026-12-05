@@ -12,6 +12,7 @@
     "find-services": "tsx src/cli.ts find",
     "describe": "tsx src/cli.ts describe",
     "run-service": "tsx src/cli.ts run",
+    "check-service": "tsx src/cli.ts check",
     "snapshot": "tsx src/cli.ts snapshot",
     "subnames": "tsx src/cli.ts subnames",
     "erc8004": "tsx src/cli.ts erc8004",
@@ -24,7 +25,8 @@
     "user-agent": "tsx src/cli.ts user-agent",
     "verify": "tsx src/cli.ts verify",
     "mcp": "tsx src/mcp.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -3,18 +3,21 @@
  *
  * The agent has its own key (AGENT_PRIVATE_KEY, server-side only) and its own
  * ENS name. With USER_AGENTS=1 a user can have their own agent (lib/buyer.ts);
- * choosePayment and signPayment then take that agent's limit and key. When a service answers 402, the agent checks the request against
- * what the service's ENS records say (who gets paid, which token, which chain,
- * what price) and against its spending cap, then signs a USDC authorization.
+ * choosePayment and signPayment then take that agent's limit and key. When a service answers 402,
+ * the agent runs its four checks (lib/trust.ts): the name resolves, the running code hash is the
+ * one on ENS, the 402 terms (payee, token, chain, price) are the ENS records, and the price is
+ * within its cap. Only then does it sign a USDC authorization.
  * The x402 facilitator settles it on chain; the agent never pays gas.
  */
-import { createPublicClient, formatUnits, http, parseUnits, toHex } from "viem";
+import { createPublicClient, formatUnits, http, toHex } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
-import type { ServiceEntry } from "@/lib/ens";
+import { draftServices, RECORD_PREFIX, type ServiceEntry } from "@/lib/ens";
+import { checkBeforePaying, PaymentRefused, type TrustInput, type TrustResult } from "@/lib/trust";
 import { houseAgent } from "@/lib/buyer";
 
 export const X402_VERSION = 2;
+export { PaymentRefused, type TrustResult } from "@/lib/trust";
 
 export interface PaymentRequirements {
   scheme: string;
@@ -106,32 +109,43 @@ export async function agentBalance(
   }
 }
 
+/** The checklist inputs for a service found by lib/ens.ts. */
+export function trustInput(required: PaymentRequired | null, service: ServiceEntry, payer: Payer = agent): TrustInput {
+  return {
+    name: service.name,
+    onEns: service.onEns,
+    ens: {
+      address: service.address,
+      price: service.price,
+      network: service.payment?.network ?? null,
+      token: service.payment?.token ?? null,
+      decimals: service.payment?.decimals ?? DECIMALS,
+      symbol: service.payment?.symbol ?? null,
+      code: service.records[`${RECORD_PREFIX}.code`] ?? null,
+    },
+    runningCode: service.manifest?.code_sha256 ?? null,
+    request: required,
+    maxPerRun: payer.maxPerRun,
+    networks: Object.keys(chains),
+    allowDraft: draftServices,
+  };
+}
+
 /**
- * Pick the payment option that matches the service's ENS records, or explain
- * why the agent refuses to pay. This is where ENS makes the payment safe: the
- * service cannot ask to be paid somewhere its name does not point to.
+ * The agent's four checks before paying (lib/trust.ts): the name resolves, the running code is
+ * the code on ENS, the 402 terms are the ENS terms, and the price is within the cap. This is where
+ * ENS makes the payment safe: the service cannot ask to be paid somewhere, something or for code
+ * its name does not commit to.
  */
+export function checkPayment(required: PaymentRequired | null, service: ServiceEntry, payer: Payer = agent): TrustResult {
+  return checkBeforePaying(trustInput(required, service, payer));
+}
+
+/** The payment option that passes every check, or PaymentRefused naming each failed check. */
 export function choosePayment(required: PaymentRequired, service: ServiceEntry, payer: Payer = agent): PaymentRequirements {
-  if (required.x402Version !== X402_VERSION) throw new Error(`Unsupported x402 version ${required.x402Version}.`);
-  const ensPay = service.payment;
-  const ensAddr = service.address?.toLowerCase();
-  if (!ensPay || !service.price || !ensAddr) {
-    throw new Error(`${service.name} has no price, payment or address on ENS, so the agent will not pay it.`);
-  }
-  const price = parseUnits(service.price.split(" ")[0], ensPay.decimals);
-  const cap = parseUnits(payer.maxPerRun, DECIMALS);
-  const reasons: string[] = [];
-  for (const option of required.accepts ?? []) {
-    if (option.scheme !== "exact") { reasons.push(`scheme ${option.scheme}`); continue; }
-    if (ensPay.network && option.network !== ensPay.network) { reasons.push(`network ${option.network} ≠ ENS ${ensPay.network}`); continue; }
-    if (!chains[option.network]) { reasons.push(`unsupported network ${option.network}`); continue; }
-    if (option.asset.toLowerCase() !== ensPay.token.toLowerCase()) { reasons.push("token differs from ENS"); continue; }
-    if (option.payTo.toLowerCase() !== ensAddr) { reasons.push(`pays ${option.payTo}, but ENS addr is ${service.address}`); continue; }
-    if (BigInt(option.amount) !== price) { reasons.push(`asks ${formatUnits(BigInt(option.amount), DECIMALS)}, ENS price is ${service.price}`); continue; }
-    if (BigInt(option.amount) > cap) { reasons.push(`price above the agent's cap of ${payer.maxPerRun} USDC`); continue; }
-    return option;
-  }
-  throw new Error(`The agent refused to pay ${service.name}: ${reasons.join("; ") || "no payment options"}.`);
+  const trust = checkPayment(required, service, payer);
+  if (!trust.ok || !trust.option) throw new PaymentRefused(trust);
+  return trust.option;
 }
 
 /**

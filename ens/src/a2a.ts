@@ -4,8 +4,9 @@
  * (A2A x402 extension, standalone flow). Payments are checked against ENS first.
  */
 import { randomUUID } from "node:crypto";
-import { describeService, readText } from "./discovery.js";
-import { agentAddress, choosePayment, decode, signPayment, type PaymentRequired } from "./x402.js";
+import { checkService, describeService, endpoint, readText, refusal } from "./discovery.js";
+import type { TrustCheck } from "./trust.js";
+import { agentAddress, decode, signPayment, type PaymentRequired } from "./x402.js";
 
 export const X402_EXTENSION = "https://github.com/google-agentic-commerce/a2a-x402/blob/main/spec/v0.2";
 
@@ -101,8 +102,8 @@ export async function a2aCall(
   name: string,
   args: string[],
   cardUrl?: string,
-): Promise<SendResult & { card: string; skills?: string[]; note?: string }> {
-  const card = cardUrl ?? (await readText(name, "agent-endpoint[a2a]"));
+): Promise<SendResult & { card: string; skills?: string[]; note?: string; refused?: boolean; checks?: TrustCheck[] }> {
+  const card = cardUrl ?? endpoint(await readText(name, "agent-endpoint[a2a]"));
   if (!card) throw new Error(`${name} has no agent-endpoint[a2a] record yet.`);
   const agentCard = await fetchCard(card);
   const url = jsonRpcUrl(agentCard);
@@ -113,15 +114,17 @@ export async function a2aCall(
     : [{ text: text || "What does a run cost?" }];
 
   let result = await sendMessage(url, { messageId: randomUUID(), role: "ROLE_USER", parts });
+  let checks: TrustCheck[] | undefined;
   const task = result.task;
   const meta = metadataOf(task);
   if (task?.status.state === "TASK_STATE_INPUT_REQUIRED" && meta["x402.payment.status"] === "payment-required") {
     const required = meta["x402.payment.required"] as PaymentRequired;
-    if (!agentAddress) return { card, ...result, note: "Set AGENT_PRIVATE_KEY to let this agent pay." };
-    // Pay only what ENS says: the service's address, price, network and token.
-    const info = await describeService(name);
-    const option = choosePayment(required, { address: info.address, price: info.price, ...info.payment }, name);
-    const payload = decode<Record<string, unknown>>(await signPayment(required, option));
+    // The same four checks as every other paying path (trust.ts); a refusal signs nothing.
+    const trust = await checkService(await describeService(name), required ?? null);
+    if (!trust.ok || !trust.option) return { card, ...result, ...refusal(trust) };
+    if (!agentAddress) return { card, ...result, checks: trust.checks, note: "Set AGENT_PRIVATE_KEY to let this agent pay." };
+    const payload = decode<Record<string, unknown>>(await signPayment(required, trust.option));
+    checks = trust.checks;
     result = await sendMessage(url, {
       messageId: randomUUID(),
       role: "ROLE_USER",
@@ -131,5 +134,5 @@ export async function a2aCall(
       metadata: { "x402.payment.status": "payment-submitted", "x402.payment.payload": payload },
     });
   }
-  return { card, skills: agentCard.skills?.map((s) => s.id), ...result };
+  return { card, skills: agentCard.skills?.map((s) => s.id), ...result, ...(checks ? { checks } : {}) };
 }

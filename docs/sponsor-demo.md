@@ -62,3 +62,23 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/particle-verify.mjs 
 4. Run the GC-MS sample. Show the chromatogram and the input, code and result hashes on the report. Include the Vercel URL, exact public branch/commit, relevant contract and code links, and the required feedback links in the submission.
 
 Primary implementation references are the [Uniswap deployment registry](https://developers.uniswap.org/deployments), the [Uniswap Base v3 deployment guide](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments), and the [Bloxchain official address catalog](https://github.com/PracticalParticle/Bloxchain-Protocol/blob/main/official-deployed-addresses.json).
+
+## The refusal scene (agent refuses to pay)
+
+Before it signs, every paying path (web `/api/run`, the CLI and MCP `run_service`, and A2A) runs the same four checks, in `web/src/lib/trust.ts` and its identical copy `ens/src/trust.ts`: (1) the ENS name resolves to a payee, price and token, (2) the code hash on ENS (`xyz.invoka.code`) equals the hash the service reports for its running code, (3) the 402's price, payee, network and token equal the ENS records, (4) the price is within the agent's cap. If any check fails, the agent signs nothing. The app shows a red **Refused to pay** panel with the ENS value and the service's value side by side. The CLI prints the same checklist and exits with code 2, and MCP returns `refused: true` with the checks. `check_service` (MCP) and `pnpm check-service <name>` (CLI) run the checks without paying.
+
+`web/scripts/tamper-demo.mjs` stages a dishonest service locally, with no production switch. It copies `api/app` to a temporary folder and runs that copy on `127.0.0.1:8011`, with its reports and payments kept in the same folder. A proxy on `:8010` sits in front of it. The script then runs the app's own checks against the real ENS records. It never signs and never touches `api/data`.
+
+```bash
+cd web
+S="node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/tamper-demo.mjs"
+$S code      # one changed line in gcms.py → the code hash differs from ENS → refused
+$S price     # the 402 asks 3× the ENS price → refused
+$S payee     # the 402 pays 0x…dEaD instead of the ENS addr → refused
+$S honest    # control: all four checks pass
+$S code --serve   # keep the tampered service up for the web app and the CLI:
+#   web/:  API_URL=http://localhost:8010 USE_LOCAL_API=1 pnpm dev   → sign in, gcms-profile, Run
+#   ens/:  USE_LOCAL_API=1 API_URL=http://localhost:8010 pnpm check-service gcms-profile.invoka.eth
+```
+
+`--service <label>` picks another service (default `gcms-profile`). `INVOKA_PYTHON` points at the API's virtualenv Python when it is not `api/.venv/bin/python`. Tests: `cd web && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/trust.test.mjs` and `cd ens && pnpm test`.

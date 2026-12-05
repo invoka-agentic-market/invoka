@@ -6,12 +6,13 @@ import { getSessionAddress } from "@/lib/session";
 import { fundPayment, type Funding } from "@/lib/swap";
 import { requestTopUpIfLow, topUpStep } from "@/lib/particle-topup";
 import {
-  choosePayment,
+  checkPayment,
   decode,
   explorerTx,
   signPayment,
   type PaymentRequired,
   type Settlement,
+  type TrustResult,
 } from "@/lib/x402";
 
 export const runtime = "nodejs";
@@ -30,8 +31,9 @@ interface Step {
  *
  * 1. Find the service by its ENS name; its run URL comes from the ENS records.
  * 2. Ask without paying: a paid service answers 402 + PAYMENT-REQUIRED.
- * 3. Check the request against ENS (addr, token, network, price) and the cap.
- *    If the agent is short of that token, it buys exactly the missing amount on
+ * 3. Run the agent's four checks (lib/trust.ts): the name resolves, the running code hash is the
+ *    one on ENS, the 402 terms are the ENS terms, the price is within the cap. Any failure: the
+ *    agent refuses, signs nothing, and the response carries the checklist (`trust`). If the agent is short of that token, it buys exactly the missing amount on
  *    Uniswap first (lib/swap.ts); if that fails, nothing is paid.
  * 4. Sign the payment and send the files with PAYMENT-SIGNATURE.
  * 5. The service settles through the facilitator and returns PAYMENT-RESPONSE.
@@ -110,19 +112,30 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   let funding: Funding | null = null;
+  let trust: TrustResult | null = null;
   try {
     // 2. Ask the price (the service answers 402 before reading any file).
     const probe = await send({}, true);
     let paymentHeader: string | null = null;
     if (probe.status === 402) {
       const required = decode<PaymentRequired>(probe.headers.get("PAYMENT-REQUIRED"));
-      if (!required) throw new Error("The service answered 402 without a valid PAYMENT-REQUIRED header.");
-      steps.push({ title: "Service asked to be paid (HTTP 402)", detail: required.resource?.description ?? service.name });
-      // 3. + 4. Check against ENS, then sign.
-      const option = choosePayment(required, service, buyer);
+      steps.push({
+        title: "Service asked to be paid (HTTP 402)",
+        detail: required?.resource?.description ?? `${service.name} sent no valid PAYMENT-REQUIRED header`,
+      });
+      // 3. The four checks. A refusal returns before anything is swapped or signed.
+      trust = checkPayment(required, service, buyer);
+      if (!trust.ok || !trust.option || !required) {
+        steps.push({ title: "Refused to pay", detail: trust.reason ?? "A pre-payment check failed. Nothing was signed." });
+        return NextResponse.json(
+          { error: trust.reason, refused: true, trust, agent: { name: buyer.name, address: buyer.address, kind: buyer.kind }, steps },
+          { status: 409 },
+        );
+      }
+      const option = trust.option;
       steps.push({
         title: "Checked against ENS",
-        detail: `pay ${service.price} to ${service.name} (${option.payTo.slice(0, 8)}…) on ${option.network}; within the ${buyer.maxPerRun} USDC cap`,
+        detail: `code ${(service.manifest?.code_sha256 ?? "").slice(0, 10)}… matches ENS; pay ${service.price} to ${service.name} (${option.payTo.slice(0, 8)}…) on ${option.network}; within the ${buyer.maxPerRun} USDC cap`,
       });
       // Uniswap: hold the token before paying with it (exact output, ETH in).
       const token = { symbol: service.payment?.symbol ?? "USDC", decimals: service.payment?.decimals ?? 6 };
@@ -154,7 +167,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       payload = { error: text || "Unexpected non-JSON response." };
     }
     if (!upstream.ok) {
-      return NextResponse.json({ ...payload, funding, steps }, { status: upstream.status });
+      return NextResponse.json({ ...payload, funding, trust, steps }, { status: upstream.status });
     }
     // 5. Settlement proof.
     const settlement = decode<Settlement>(upstream.headers.get("PAYMENT-RESPONSE"));
@@ -187,12 +200,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // lab manager must approve. Off unless AGENT_TOPUP=bloxchain; never fails the run.
     const topUp = await requestTopUpIfLow(buyer);
     if (topUp) steps.push(topUpStep(topUp, buyer.name));
-    return NextResponse.json({ ...payload, settlement, funding, topUp, agent: { name: buyer.name, address: buyer.address, kind: buyer.kind }, steps });
+    return NextResponse.json({ ...payload, settlement, funding, topUp, trust, agent: { name: buyer.name, address: buyer.address, kind: buyer.kind }, steps });
   } catch (err) {
     const topUp = await requestTopUpIfLow(buyer);
     if (topUp) steps.push(topUpStep(topUp, buyer.name));
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : String(err), funding, topUp, steps },
+      { error: err instanceof Error ? err.message : String(err), funding, topUp, trust, steps },
       { status: 502 },
     );
   }

@@ -8,7 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { defaultParent } from "./config.js";
-import { callService, describeService, findServices, trackRecord } from "./discovery.js";
+import { callService, checkOnly, describeService, findServices, trackRecord } from "./discovery.js";
 
 const server = new McpServer({ name: "invoka-ens", version: "0.2.0" });
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
@@ -49,12 +49,27 @@ server.registerTool(
 );
 
 server.registerTool(
+  "check_service",
+  {
+    description:
+      "Run the buyer agent's four pre-payment checks on a service without paying: (1) the ENS name " +
+      "resolves to a payee, price and token, (2) the code hash on ENS equals the hash the service " +
+      "reports for the code it runs, (3) the 402 terms (price, payee, network, token) equal the ENS " +
+      "records, (4) the price is within the agent's cap. Each check shows the ENS value and the " +
+      "service's value. run_service runs the same checks and refuses to pay if any fails.",
+    inputSchema: { name: z.string().describe("ENS name, e.g. gcms-profile.invoka.eth") },
+  },
+  async ({ name }) => json(await checkOnly(name)),
+);
+
+server.registerTool(
   "run_service",
   {
     description:
       "Run a service found on ENS. Resolves its run URL from ENS and sends public mzML file URLs. " +
-      "Paid services use x402: this agent checks the 402 request against the service's ENS records " +
-      "(addr, price, payment network and token) and its spending cap, then pays from its own key " +
+      "Paid services use x402: before signing, this agent runs four checks (name resolves, running " +
+      "code hash equals ENS, 402 price/payee/network/token equal ENS, within its cap). If any fails it " +
+      "returns refused: true with each check and signs nothing; otherwise it pays from its own key " +
       "(AGENT_PRIVATE_KEY). Without a key, returns payment_required. Returns a report with a summary, payment, input/result hashes and a link to the full result.",
     inputSchema: {
       name: z.string().describe("ENS name of the service"),

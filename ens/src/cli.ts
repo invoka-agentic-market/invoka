@@ -1,7 +1,7 @@
 import type { Hex } from "viem";
 import { a2aCall, settlementTx } from "./a2a.js";
 import { a2a, agentRecord, delegate, erc8004, loadFleet, snapshot, standards, subnames } from "./agents.js";
-import { callService, describeService, findServices, trackRecord } from "./discovery.js";
+import { callService, checkOnly, describeService, findServices, trackRecord } from "./discovery.js";
 import { userAgent, userAgentsNamespace } from "./user-agents.js";
 import { verify } from "./verify.js";
 import { fetchRecordSet, publish, setupResolver } from "./publish.js";
@@ -15,7 +15,9 @@ const usage = `Usage:
   publish [--dry-run]         write changed records to ENS
   find [words...]             list services under the parent name (optional text filter)
   describe <ens-name>         records + track record of one service
-  run <ens-name> [url...]    run a demo sample or pass public mzML URLs (pays with x402 when AGENT_PRIVATE_KEY is set)
+  check <ens-name>            the buyer agent's four pre-payment checks (name, code hash, 402 terms, cap); never pays
+  run <ens-name> [url...]    run a demo sample or pass public mzML URLs (pays with x402 when AGENT_PRIVATE_KEY is set
+                              and every check passes; prints the refusal otherwise)
 
 ENSv2 agent fleet (Sepolia). Each prints a simulated dry run; add --send to broadcast:
   snapshot                    every record of the parent and its agents, and how each name resolves
@@ -107,6 +109,11 @@ async function main() {
       const [name, ...rest] = positional("--card");
       if (!name) throw new Error("a2a-call needs an ENS name");
       const result = await a2aCall(name, rest, option("--card"));
+      if (result.refused) {
+        console.error((result as { checklist?: string }).checklist);
+        process.exitCode = 2;
+        return;
+      }
       print(result);
       return recordPurchase(name, settlementTx(result));
     }
@@ -126,9 +133,22 @@ async function main() {
     }
     case "verify":
       return verify(await loadFleet(), args.filter((a) => !a.startsWith("--")));
+    case "check": {
+      if (!args[0]) throw new Error("check needs an ENS name");
+      const result = await checkOnly(args[0]);
+      console.log(result.checklist);
+      if (!result.ok) process.exitCode = 2;
+      return;
+    }
     case "run": {
       if (!args[0]) throw new Error("run needs an ENS name");
-      return print(await callService(args[0], args.slice(1), undefined, process.env.GOAL));
+      const out = (await callService(args[0], args.slice(1), undefined, process.env.GOAL)) as { refused?: boolean; checklist?: string };
+      if (out.refused) {
+        console.error(out.checklist);
+        process.exitCode = 2;
+        return;
+      }
+      return print(out);
     }
     default:
       console.log(usage);
