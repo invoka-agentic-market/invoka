@@ -171,7 +171,16 @@ try {
   if (!service) throw new Error(`${name} is not listed under ${parentName} on ENS (xyz.invoka.services).`);
   if (!service.onEns) console.log("Note: ENS has no records for these services yet, so the name check fails too.");
 
-  const probe = await fetch(`http://localhost:${port}/services/${label}/run`, { method: "POST" });
+  // File services answer 402 to an empty POST /run. Text services (explain-tx) need a real input on
+  // /run-input first: the agent's own Uniswap swap on Base Sepolia.
+  const textInput = service.manifest?.input?.mode === "text";
+  const probe = textInput
+    ? await fetch(`http://localhost:${port}/services/${label}/run-input`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ input: { tx_hash: "0x8a360f84579f4800b062d78e5d12244efaf802082fcf97487700d1e68a65b80b", chain: "base-sepolia" } }),
+      })
+    : await fetch(`http://localhost:${port}/services/${label}/run`, { method: "POST" });
   if (probe.status !== 402) throw new Error(`Expected HTTP 402 from the service, got ${probe.status}.`);
   const required = decode(probe.headers.get("PAYMENT-REQUIRED"));
   const trust = checkPayment(required, service, { name: `${process.env.AGENT_LABEL || "concierge"}.${parentName}`, maxPerRun: process.env.AGENT_MAX_PER_RUN || "2.00" });
