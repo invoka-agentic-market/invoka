@@ -147,7 +147,7 @@ export default function HomePage() {
   const [directory, setDirectory] = useState<ServicesResponse | null>(null);
   const [loadingServices, setLoadingServices] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
-  const [showSample, setShowSample] = useState(false);
+  const [showPrivate, setShowPrivate] = useState(false);
 
   // Order
   const [files, setFiles] = useState<File[]>([]);
@@ -498,21 +498,7 @@ export default function HomePage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
-        {privateAnalysesAvailable && (
-          <>
-            <PrivateAnalysis
-              key={signedIn ? session?.address : "signed-out"} signedIn={signedIn}
-              standardChat={directory?.standardChatAvailable === true} deepChat={directory?.deepChatAvailable === true}
-            />
-            <button
-              type="button" className="text-sm text-blue-300 hover:underline"
-              aria-expanded={showSample} aria-controls="sample-workspace" onClick={() => setShowSample((visible) => !visible)}
-            >
-              {showSample ? "Hide the public sample" : "Try the public sample"}
-            </button>
-          </>
-        )}
-        <div id="sample-workspace" hidden={privateAnalysesAvailable && !showSample} className="space-y-6">
+        <div id="sample-workspace" className="space-y-6">
         {demoOnly && (
           <a className="inline-block text-sm text-blue-300 hover:underline" href="/transparency">
             See how the agent works on chain
@@ -1242,6 +1228,24 @@ export default function HomePage() {
           </section>
         )}
         </div>
+
+        {/* Optional: a free, private peak profile of the user's own file (no agent, no payment). */}
+        {privateAnalysesAvailable && (
+          <section className="space-y-4">
+            <button
+              type="button" className="text-sm text-blue-300 hover:underline"
+              aria-expanded={showPrivate} aria-controls="private-analysis" onClick={() => setShowPrivate((visible) => !visible)}
+            >
+              {showPrivate ? "Hide the free private analysis" : "Or analyze a private mzML file for free (peak profile, no payment)"}
+            </button>
+            <div id="private-analysis" hidden={!showPrivate}>
+              <PrivateAnalysis
+                key={signedIn ? session?.address : "signed-out"} signedIn={signedIn}
+                standardChat={directory?.standardChatAvailable === true} deepChat={directory?.deepChatAvailable === true}
+              />
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );
