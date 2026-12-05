@@ -81,6 +81,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           return NextResponse.json({ error: "You already have an agent.", agent: await agentView(wallet) }, { status: 409 });
         }
         // A creation that stopped half-way: resume it, under the new name if the user picked one.
+        if (record.name !== `${record.label}.${NAMESPACE}`) record = { ...record, name: `${record.label}.${NAMESPACE}` };
         if (record.label !== label || owner) {
           const check = await checkLabel(label);
           if (!check.available) return NextResponse.json({ error: check.reason }, { status: 409 });

@@ -86,8 +86,11 @@ export interface UserAgentState {
 /** The user's own agent (ready or not), or null when they have none or the feature is off. */
 export async function userAgentState(wallet: string | null): Promise<UserAgentState | null> {
   if (!wallet || !userAgentsEnabled() || storageMode() === null) return null;
-  const record = await loadAgentRecord(wallet);
-  if (!record) return null;
+  const stored = await loadAgentRecord(wallet);
+  if (!stored) return null;
+  // The name is the label under the current namespace: a record created under an earlier parent
+  // name (e.g. lab1.agents.labagents.eth) still stores that full name, but ENS is read here.
+  const record = { ...stored, name: `${stored.label}.${NAMESPACE}` };
   const ens = await readAgentEns(record.label);
   const ready = Boolean(ens.owner && ens.owner.toLowerCase() === record.owner.toLowerCase());
   return {
