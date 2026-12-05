@@ -776,6 +776,22 @@ def _build_sample_analysis(
     }
 
 
+def no_full_scan_warning(fname: str, trace: ScanTrace) -> str | None:
+    """A plain warning when the file has no full-scan data: every scan function is MS/MS or targeted.
+
+    Peak finding still works on such a trace, but the spectra are product-ion or selected-ion
+    spectra, not full-scan EI spectra, so a GC-MS EI library cannot identify them.
+    """
+    if not trace.groups or not all(g.get("targeted") for g in trace.groups):
+        return None
+    return (
+        f"{fname}: no full-scan data. All {trace.file_scans} spectra are MS/MS or targeted scans "
+        f"({', '.join(g['group'] for g in trace.groups)}); the peaks come from {trace.used_group}. "
+        "Library identification needs full-scan electron-ionization (EI) GC-MS spectra, so compound "
+        "matches from this file are not expected. Check the instrument's acquisition method."
+    )
+
+
 def analyze_gcms_files(
     file_paths: list[Path],
     noise_threshold_percent: float = 2.5,
@@ -843,6 +859,9 @@ def analyze_gcms_files(
             )
             samples_list.append(sample_data)
             sample_tis_arrays.append(tis_bins)
+            note = no_full_scan_warning(fname, trace)
+            if note:
+                errors.append(note)
             chrom_before_list.append(
                 {"filename": fname, "data": sample_data["smoothed_chromatogram_data"]}
             )

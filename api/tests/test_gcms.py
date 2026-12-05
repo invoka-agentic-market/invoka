@@ -340,3 +340,26 @@ class ChromatographyLikeSoftwareTest(unittest.TestCase):
         rt = np.arange(0.0, 600.0, 3.2)
         self.assertEqual(smoothing_half_window(rt), 1)
         self.assertEqual(smoothing_half_window(np.arange(0.0, 60.0, 0.05)), 5)
+
+
+def _trace(groups):
+    import numpy as np
+
+    from app.gcms import ScanTrace
+
+    empty = np.empty(0)
+    return ScanTrace(rt=empty, tic=empty, tis=empty, scan_index=empty, used_group=groups[0]["group"], groups=groups, file_scans=1901)
+
+
+def test_no_full_scan_warning_only_when_every_group_is_targeted():
+    from app.gcms import no_full_scan_warning
+
+    targeted = [
+        {"group": "function 1", "scans": 238, "signal_percent": 60.0, "targeted": True, "used": True},
+        {"group": "function 2", "scans": 1663, "signal_percent": 40.0, "targeted": True, "used": False},
+    ]
+    note = no_full_scan_warning("file.mzML", _trace(targeted))
+    assert note and "no full-scan data" in note and "1901" in note and "function 1" in note
+
+    mixed = [dict(targeted[0], targeted=False), targeted[1]]
+    assert no_full_scan_warning("file.mzML", _trace(mixed)) is None

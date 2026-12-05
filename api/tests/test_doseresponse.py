@@ -297,3 +297,18 @@ def test_curve_covers_the_estimate(tmp_path: Path) -> None:
     curve = result["curve"]
     assert min(curve["dose"]) < result["estimate"]["dose"] < max(curve["dose"])
     assert curve["proportion"] == sorted(curve["proportion"])
+
+
+def test_interpretation_warnings_for_unit_and_endpoint(tmp_path):
+    from app.doseresponse import analyze_dose_response_files
+
+    plain = tmp_path / "plain.csv"
+    plain.write_text("dose,response,total\n0.25,3,20\n0.5,7,20\n1,14,20\n2,19,20\n")
+    warnings = analyze_dose_response_files([plain])["results"]["samples"][0]["warnings"]
+    assert any("No dose unit" in w for w in warnings)
+    assert any("does not say it counts deaths" in w for w in warnings)
+
+    lethal = tmp_path / "lethal.csv"
+    lethal.write_text("Dose (mg/kg),Dead,Total\n0.25,3,20\n0.5,7,20\n1,14,20\n2,19,20\n")
+    warnings = analyze_dose_response_files([lethal])["results"]["samples"][0]["warnings"]
+    assert not any("No dose unit" in w or "counts deaths" in w for w in warnings)

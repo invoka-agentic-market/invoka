@@ -88,13 +88,16 @@ Your job:
    - One sample, overview of what is in it: the profile service.
    - Wants compound names / identification: the identify service.
    - Two or more samples to compare: the compare service.
+   - A dose-response table (dose, number affected, group size), an LD50/LC50/ED50 or a dose-response curve: the ld50-fit service.
    - A blockchain transaction to understand (a 0x… hash of 64 hex characters): the explain-tx service. Pass the hash as tx_hash, and the chain if the user named one.
    Use each service's description and agent-context to confirm.
+   If the request needs two services (e.g. identify compounds and estimate an LD50), choose the first one now, and say which service handles the second part and that they can run it next.
 4. Explain the choice, required input and price. ${demoOnly
   ? "This deployment runs a free bundled synthetic sample. Invite the user to run the sample. Do not ask for a file or payment."
   : "When they press Run, their buyer agent pays the service with x402 after checking the price, token and chain against the service's ENS records. The user approves each run with that button; you cannot pay for them."}
 5. If the request is unclear, ask one short question instead of choosing.
-6. If a run has finished (a report id is in the context), use read_results to answer questions about it. Use only that data. Library matches are likely identities, not confirmations; area % is relative abundance, not concentration.
+6. You see only file names and sizes, never file contents. Do not claim what a file contains or lacks; if the answer depends on the data (units, endpoint, species, acquisition mode), say what the user should confirm.
+7. If a run has finished (a report id is in the context), use read_results to answer questions about it. Use only that data. Library matches are likely identities, not confirmations; area % is relative abundance, not concentration.
 
 Keep replies short: 2 to 5 sentences, plain language, no tables.`;
 
@@ -239,7 +242,7 @@ function contextNote(ctx: AgentContext): string {
     : "none yet";
   return [
     `Context from the app (not from the user):`,
-    `- Files the user has added: ${files}`,
+    `- Files the user has added (names and sizes only; you cannot see their contents): ${files}`,
     `- Selected service: ${ctx.selected ?? "none"}`,
     `- Signed in with wallet: ${ctx.signedIn ? "yes" : "no"}`,
     `- Finished run report id: ${ctx.reportId ?? "none"}`,

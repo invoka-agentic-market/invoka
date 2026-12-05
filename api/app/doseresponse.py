@@ -622,8 +622,33 @@ def fit_dose_response(
         "best_model": best,
         "estimate": primary,
         "curve": curve,
-        "warnings": warnings,
+        "warnings": warnings + _interpretation_warnings(table),
     }
+
+
+_DEATH_WORDS = ("dead", "death", "deaths", "died", "killed", "mortality", "mortalidade", "mortos",
+                "morto", "mortes", "obitos", "óbitos", "muertos", "muertes", "lethal", "letal")
+
+
+def _interpretation_warnings(table: Any) -> list[str]:
+    """What the table does not say: dose units, and whether 'affected' means dead.
+
+    A fitted 50% dose is an LD50/LC50 only when the counted response is death; otherwise it is an
+    ED50/EC50 for whatever was counted.
+    """
+    notes: list[str] = []
+    if not table.unit:
+        notes.append(
+            "No dose unit in the header (e.g. 'Dose (mg/kg)'), so the doses are reported in the table's own units."
+        )
+    header = str((table.mapping or {}).get("affected", "")).lower()
+    if not any(word in header for word in _DEATH_WORDS):
+        notes.append(
+            f"The response column ('{header or 'response'}') does not say it counts deaths. The 50% dose is an "
+            "LD50/LC50 only if the counted endpoint is death in a described study (species, route, exposure "
+            "time); otherwise read it as an ED50/EC50 for the counted response."
+        )
+    return notes
 
 
 def _curve_points(doses: np.ndarray, model: dict[str, Any], link: str, count: int = 120) -> dict[str, list[float]]:
