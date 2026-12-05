@@ -11,6 +11,7 @@ import { PrivateAnalysis } from "@/components/PrivateAnalysis";
 import { RunTrail } from "@/components/RunTrail";
 import { CATEGORIES, categoryLabel, categoryOf } from "@/lib/catalog";
 import { WalletBar, type Session } from "@/components/WalletBar";
+import { MarketServices } from "@/components/MarketServices";
 import {
   Card,
   Pill,
@@ -448,6 +449,11 @@ export default function HomePage() {
             </div>
           </a>
           <div className="flex flex-wrap items-center justify-end gap-3">
+            {!demoOnly && (
+              <a href="/market" className="text-xs text-gray-300 hover:text-white">
+                Market
+              </a>
+            )}
             <a href="/transparency" className="text-xs text-gray-300 hover:text-white">
               Transparency
             </a>
@@ -792,6 +798,7 @@ export default function HomePage() {
                 </div>
               </details>
             </Card>)}
+            {!demoOnly && <MarketServices signedIn={signedIn} />}
           </div>
 
           {/* Right: order summary */}

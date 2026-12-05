@@ -179,6 +179,14 @@ export interface Deployment {
     registrar: Address;
     agents: Record<string, { owner: Address; agent: Address; resolver: Address }>;
   };
+  /** <label>.market.<parent>: third-party services (market.ts). */
+  market?: {
+    namespace: string;
+    registry: Address;
+    resolver: Address;
+    registrar: Address;
+    sellers: Record<string, { owner: Address; payee: Address; resolver: Address }>;
+  };
   txs: { at: string; step: string; hash: string; url: string; block: string; status: string }[];
 }
 

@@ -27,6 +27,9 @@ import {
 
 export type Records = Record<string, string | null>;
 
+/** On the parent: the name of the third-party market (ens/src/market.ts). */
+const MARKET_KEY = "xyz.invoka.market";
+
 export interface ServiceInfo {
   name: string;
   records: Records;
@@ -129,8 +132,22 @@ export async function describeService(name: string): Promise<ServiceInfo> {
 }
 
 /** All services under a parent name, optionally filtered by a free-text query. */
+/**
+ * Third-party services: the parent's xyz.invoka.market record names the market (default
+ * market.<parent>), whose xyz.invoka.services lists the labels sellers have listed.
+ */
+export async function listMarketNames(parent = defaultParent): Promise<string[]> {
+  const pointer = (await readText(parent, MARKET_KEY)) || `${process.env.MARKET_LABEL || "market"}.${parent}`;
+  const roster = (await readText(pointer, SERVICES_KEY)) || "";
+  return roster
+    .split(",")
+    .map((l) => l.trim())
+    .filter((l) => /^[a-z0-9-]{3,32}$/.test(l))
+    .map((l) => `${l}.${pointer}`);
+}
+
 export async function findServices(query?: string, parent = defaultParent): Promise<ServiceInfo[]> {
-  const names = await listServiceNames(parent);
+  const names = [...(await listServiceNames(parent)), ...(await listMarketNames(parent).catch(() => []))];
   const infos = await Promise.all(names.map(describeService));
   if (!query) return infos;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -216,6 +233,34 @@ export async function callService(
       { address: info.address, price: info.price, ...info.payment },
       name,
     );
+    res = await post({ "PAYMENT-SIGNATURE": await signPayment(required, option) });
+    paidBy = agentAddress;
+  }
+  const out = await res.json().catch(() => ({ error: res.statusText }));
+  if (!res.ok) throw new Error(`${name} failed (${res.status}): ${JSON.stringify(out)}`);
+  const settlement = decode<Record<string, unknown>>(res.headers.get("PAYMENT-RESPONSE"));
+  return paidBy ? { ...out, x402: { paid_by: paidBy, settlement } } : out;
+}
+
+/**
+ * Call a third-party service (`xyz.invoka.service` input "json"): POST {"input": ...} to the run URL
+ * from ENS. Paid with x402 exactly like callService: the 402 must match the name's ENS records.
+ */
+export async function callJsonService(name: string, input: unknown): Promise<unknown> {
+  const info = await describeService(name);
+  const runUrl = info.service?.run;
+  if (!runUrl) throw new Error(`${name} has no ${SERVICE_KEY} record with a run URL.`);
+  if (info.service?.input !== "json") throw new Error(`${name} takes files, not JSON input: use run_service.`);
+  const body = JSON.stringify({ input });
+  const post = (headers: Record<string, string> = {}) =>
+    fetch(runUrl, { method: "POST", headers: { "content-type": "application/json", ...headers }, body, redirect: "manual" });
+  let res = await post();
+  let paidBy: string | null = null;
+  if (res.status === 402) {
+    const required = decode<PaymentRequired>(res.headers.get("PAYMENT-REQUIRED"));
+    if (!required) throw new Error(`${name} answered 402 without a PAYMENT-REQUIRED header.`);
+    if (!agentAddress) return { payment_required: required, note: "Set AGENT_PRIVATE_KEY to let this agent pay." };
+    const option = choosePayment(required, { address: info.address, price: info.price, ...info.payment }, name);
     res = await post({ "PAYMENT-SIGNATURE": await signPayment(required, option) });
     paidBy = agentAddress;
   }
