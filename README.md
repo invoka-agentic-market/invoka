@@ -19,13 +19,45 @@ Agents pay each other with **x402**: a buyer agent with its own ENS name (`conci
 checks the 402 payment request against the service's ENS records, and signs a USDC payment. No wallet pop-up and no gas.
 People sign in with their wallet only so their analyses are kept under their address.
 
-Any service can be published this way. The first ones analyse GC-MS data (`.mzML` files) for phytochemistry.
+Any service can be published this way. The first ones analyse GC-MS data (`.mzML` files) for phytochemistry, plus a dose-response fit for toxicology.
 
 | ENS name | What it does | Files | Price |
 | --- | --- | --- | --- |
 | `gcms-profile.invoka.eth` | Finds and integrates peaks; returns a peak table (retention time, area %) | 1 | 0.50 USDC |
 | `gcms-identify.invoka.eth` | Peaks + compound identification against a local copy of the MoNA GC-MS library, with PubChem names, formulas and structures, and exact-mass candidates for unmatched peaks of high-resolution runs | 1 | 1.00 USDC |
 | `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 | 1.00 USDC |
+| `ld50-fit.invoka.eth` | Dose-response curve from counted outcomes: LD50/LC50 with a 95% confidence interval | 1–6 | 0.50 USDC |
+
+### How a dose-response run is processed
+
+Toxicology data arrives in whatever shape a lab exports, so reading the file and fitting the
+curve are two separate steps ([api/app/doseresponse.py](api/app/doseresponse.py)):
+
+1. **Read.** CSV, TSV or Excel (`.xlsx`). The header row is found by scanning the first rows for a
+   dose column and an outcome column, so title rows and blank lines above the table are fine.
+   Column names are recognised in English, Portuguese and Spanish (`dose`, `concentração`,
+   `mortos`, `muertos`, `total`, `n`…), `1,5` is read as a decimal, the dose unit is taken from the
+   header (`Dose (mg/kg)`), a group size written once as `n = 20` is used for every row, and a
+   mortality `%` column is turned into counts. The result is one canonical table — dose, affected,
+   group size — and **the column mapping it chose is returned with the result**, so it can be checked.
+2. **Fit.** A binomial model on log10(dose), with both the probit and the logit link, by iteratively
+   reweighted least squares. Groups at 0% or 100% are handled: the working response is formed so
+   that `dp/dη` cancels instead of dividing, and each step is halved until the deviance stops rising.
+3. **Control.** The untreated control is never part of the regression. A non-zero control response is
+   removed from the treated groups with Abbott's correction; a control at or above 50% is refused.
+4. **Estimate.** The dose at 10%, 50% and 90% effect. The interval comes from Fieller's theorem,
+   because the estimate is a ratio of two fitted coefficients; when the slope is too imprecise the
+   interval is reported as unbounded rather than as a falsely narrow range.
+5. **Fit quality.** Pearson chi-square against its degrees of freedom. When the groups scatter more
+   than binomial sampling explains, the interval is widened by the heterogeneity factor and uses t
+   instead of z (Finney). Flat responses, no partial responses and extrapolated estimates each get a
+   plain warning.
+6. **Comparison.** With more than one file, every sample is fitted separately and reported against the
+   first as a potency ratio; an interval that excludes 1 means the samples differ at the 5% level.
+
+Both links are checked against base R's `glm(cbind(dead, total - dead) ~ log10(dose), binomial)`:
+the coefficients, the deviance and the LD50 agree to five decimal places or better
+([api/tests/test_doseresponse.py](api/tests/test_doseresponse.py)).
 
 ### How a GC-MS run is processed
 
