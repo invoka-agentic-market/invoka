@@ -16,6 +16,7 @@ from typing import Any
 
 from app.config import Settings
 from app.payments import X402_VERSION, accepts
+from app.doseresponse import analyze_dose_response_files
 from app.gcms import analyze_gcms_files
 from app.library import identify_peaks, library_info
 from app.pubchem import add_pubchem_results
@@ -30,7 +31,7 @@ _APP_DIR = Path(__file__).resolve().parent
 # does not match it), so this hash also pins the library version.
 _CODE_FILES = (
     "gcms.py", "comparison.py", "mona.py", "pubchem.py", "services.py", "library.py",
-    "spectral_library/gcms_ei_library.json",
+    "doseresponse.py", "spectral_library/gcms_ei_library.json",
 )
 
 
@@ -44,6 +45,15 @@ class Service:
     identify: bool = False
     # Price per run, in the payment token (USDC). Charged only when payments are enabled.
     price: str = "0.50"
+    # Which analysis runs behind this name, and what it eats.
+    kind: str = "gcms"
+    input_format: str = "mzML or mzML.gz"
+    # What to call the input in messages and ENS records.
+    input_type: str = "mzML"
+
+    @property
+    def file_word(self) -> str:
+        return "mzML file" if self.kind == "gcms" else "data file"
 
 
 SERVICES: dict[str, Service] = {
@@ -81,6 +91,20 @@ SERVICES: dict[str, Service] = {
             min_files=2,
             max_files=10,
             price="1.00",
+        ),
+        Service(
+            label="ld50-fit",
+            title="LD50 / LC50 dose-response fit",
+            description=(
+                "Fits a dose-response curve to counted outcomes (probit and logit) and "
+                "estimates the dose or concentration at 50% effect, with a 95% confidence "
+                "interval, a goodness-of-fit check and Abbott's control correction."
+            ),
+            min_files=1,
+            max_files=6,
+            kind="doseresponse",
+            input_format="CSV, TSV or Excel (.xlsx) table",
+            input_type="table",
         ),
     )
 }
@@ -128,15 +152,23 @@ def manifest(service: Service, settings: Settings) -> dict[str, Any]:
         "code_sha256": code_sha256(),
         "input": {
             "mode": "demo" if settings.demo_only else "upload",
-            "format": "bundled synthetic mzML" if settings.demo_only else "mzML or mzML.gz",
+            "format": "bundled synthetic mzML" if settings.demo_only else service.input_format,
             "min_files": 0 if settings.demo_only else service.min_files,
             "max_files": 0 if settings.demo_only else service.max_files,
-            "params": {} if settings.demo_only else {
+            "params": {} if settings.demo_only or service.kind != "gcms" else {
                 "noise_threshold_percent": {
                     "type": "number",
                     "default": settings.default_noise_threshold_percent,
                     "description": "Peaks below this % of the max TIC are ignored.",
                 }
+            },
+            "columns": None if service.kind != "doseresponse" else {
+                "required": ["dose (or concentration)", "number affected (or mortality %)",
+                             "group size"],
+                "note": (
+                    "One row per dose. Column names are detected in English, Portuguese and "
+                    "Spanish; the mapping chosen is returned with the result."
+                ),
             },
         },
         "output": "A report (input hashes, code hash, payment, summary) plus the full result JSON.",
@@ -180,10 +212,10 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
             "The report includes the input, result and analysis code hashes."
         )
     else:
-        input_type, run_url = "mzML", urls["run_from_urls"]
+        input_type, run_url = service.input_type, urls["run_from_urls"]
         agent_context = (
             f"{service.title}. {service.description} "
-            f"Input: {files} mzML file URL(s). "
+            f"Input: {files} {service.input_format} URL(s). "
             f"Call the MCP tool run_service with service=\"{service.label}\", "
             f"or POST JSON {{\"file_urls\": [...]}} to {run_url}. "
             "Every run returns a report with input and result hashes."
@@ -295,7 +327,7 @@ def validate_file_count(service: Service, count: int) -> None:
             if service.min_files == service.max_files
             else f"{service.min_files} to {service.max_files}"
         )
-        raise ValueError(f"{service.label} needs {expected} mzML file(s), got {count}.")
+        raise ValueError(f"{service.label} needs {expected} {service.file_word}(s), got {count}.")
 
 
 async def run_service(
@@ -307,6 +339,12 @@ async def run_service(
 ) -> dict[str, Any]:
     """Run the analysis behind a service and return the full output dict."""
     validate_file_count(service, len(paths))
+    if service.kind == "doseresponse":
+        output = await asyncio.to_thread(analyze_dose_response_files, paths, display_names)
+        if output.get("status") != "success":
+            raise RuntimeError(output.get("error") or "Dose-response analysis failed.")
+        return output
+
     output = await asyncio.to_thread(
         analyze_gcms_files, paths, noise_threshold_percent, display_names
     )
@@ -331,6 +369,8 @@ async def run_service(
 def summarize(output: dict[str, Any], top_n: int = 15) -> dict[str, Any]:
     """Small, agent-friendly summary of a full result (no chromatogram arrays)."""
     results = output.get("results", {})
+    if results.get("samples") and "estimate" in (results["samples"][0] or {}):
+        return _summarize_dose_response(results)
     matches = {
         m["peak_number"]: m for m in results.get("library_matches") or []
     }
@@ -395,4 +435,34 @@ def summarize(output: dict[str, Any], top_n: int = 15) -> dict[str, Any]:
         }
     if results.get("warnings"):
         summary["warnings"] = results["warnings"]
+    return summary
+
+
+def _summarize_dose_response(results: dict[str, Any]) -> dict[str, Any]:
+    """Agent-friendly summary of a dose-response run (no curve arrays)."""
+    samples = []
+    for sample in results.get("samples") or []:
+        estimate = sample.get("estimate") or {}
+        model = (sample.get("models") or {}).get(sample.get("best_model")) or {}
+        samples.append(
+            {
+                "label": sample.get("label"),
+                "filename": sample.get("filename"),
+                "unit": sample.get("unit"),
+                "model": sample.get("best_model"),
+                "ed50": estimate.get("dose"),
+                "ci_lower": estimate.get("lower"),
+                "ci_upper": estimate.get("upper"),
+                "slope": model.get("slope"),
+                "goodness_of_fit_p": model.get("goodness_of_fit_p"),
+                "heterogeneity_applied": model.get("heterogeneity_applied"),
+                "abbott_applied": (sample.get("control") or {}).get("abbott_applied"),
+                "dose_count": len(sample.get("observed") or []),
+                "column_mapping": sample.get("mapping"),
+                "warnings": sample.get("warnings"),
+            }
+        )
+    summary: dict[str, Any] = {"samples": samples, "summary": results.get("summary")}
+    if results.get("comparison"):
+        summary["comparison"] = results["comparison"]
     return summary

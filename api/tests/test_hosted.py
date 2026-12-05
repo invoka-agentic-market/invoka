@@ -98,8 +98,11 @@ class HostedTests(unittest.TestCase):
 
     def test_not_demo_on_vercel(self) -> None:
         records = self.client.get("/ens/records").json()
+        from app.services import SERVICES
+
         names = [s["name"] for s in records["services"]]
-        self.assertEqual(len(names), 3)
+        self.assertEqual(len(names), len(SERVICES))
+        self.assertTrue(any(n.startswith("ld50-fit.") for n in names), names)
         profile = records["services"][0]["records"]
         self.assertEqual(profile["xyz.invoka.price"], "0.50 USDC")
         self.assertTrue(profile["url"].startswith("https://invoka.test/"))
