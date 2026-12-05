@@ -31,6 +31,12 @@ export const apiUrl = (process.env.API_URL || "http://localhost:8000").replace(/
  * ENS records name the hosted endpoints. Price, payee and network are still checked against ENS.
  */
 const useLocalApi = process.env.USE_LOCAL_API === "1" && process.env.VERCEL !== "1";
+/**
+ * DRAFT_SERVICES=1 (local only, ignored on Vercel): also list services the API offers that the
+ * published ENS records do not name yet, marked "not on ENS". For trying a new service before it
+ * is published; its price and payee then come from the API's own claim, not from ENS.
+ */
+const draftServices = process.env.DRAFT_SERVICES === "1" && process.env.VERCEL !== "1";
 /** Demo mode (bundled sample only, no payments) is opt-in, also on Vercel. */
 export const demoOnly = process.env.INVOKA_DEMO_ONLY === "1";
 /** Hosted on Vercel: files go to private Blob storage first (Vercel caps request bodies at ~4.5 MB). */
@@ -184,10 +190,19 @@ export async function listServices(): Promise<{
     });
   }
   const source = ens.length > 0 ? "ens" : "api";
-  const raw = ens.length > 0 ? ens : draft ?? await fromApi();
+  const raw: { name: string; records: Records; onEns: boolean }[] =
+    ens.length > 0
+      ? ens.map((entry) => ({ ...entry, onEns: true }))
+      : (draft ?? (await fromApi())).map((entry) => ({ ...entry, onEns: false }));
+  if (draftServices && ens.length > 0) {
+    const named = new Set(raw.map((entry) => entry.name));
+    for (const entry of await fromApi()) {
+      if (!named.has(entry.name)) raw.push({ ...entry, onEns: false });
+    }
+  }
 
   const services = await Promise.all(
-    raw.map(async ({ name, records }): Promise<ServiceEntry> => {
+    raw.map(async ({ name, records, onEns }): Promise<ServiceEntry> => {
       const label = name.split(".")[0];
       const path = `/services/${label}`;
       const [manifest, reports] = await Promise.all([
@@ -197,7 +212,7 @@ export async function listServices(): Promise<{
         ),
       ]);
       const codeOnEns = records[`${RECORD_PREFIX}.code`];
-      const address = source === "ens" ? await readAddress(name) : manifest?.payment?.pay_to ?? null;
+      const address = onEns ? await readAddress(name) : manifest?.payment?.pay_to ?? null;
       const payTo = manifest?.payment?.pay_to;
       return {
         address,
@@ -206,12 +221,12 @@ export async function listServices(): Promise<{
         payeeMismatch: Boolean(payTo && address && payTo.toLowerCase() !== address.toLowerCase()),
         name,
         label,
-        onEns: source === "ens",
+        onEns,
         records,
         manifest,
         trackRecord: reports?.stats ?? null,
         codeMatchesEns:
-          source === "ens" && manifest?.code_sha256 && codeOnEns
+          onEns && manifest?.code_sha256 && codeOnEns
             ? manifest.code_sha256 === codeOnEns
             : null,
       };

@@ -190,6 +190,10 @@ def payment_info(service: Service, settings: Settings) -> dict[str, Any] | None:
         "protocol": "x402",
         "x402Version": X402_VERSION,
         "price": f"{service.price} {settings.payment_symbol}",
+        "amount": service.price,
+        # The payee the service will ask for. On ENS this is the name's addr record; a client
+        # that has not found the name on ENS yet reads it here and knows it is unverified.
+        "pay_to": settings.payee_address,
         "pay_to_ens": ens_name(service, settings),
         "facilitator": settings.facilitator_url,
         "accepts": [accepts(settings, service.price)],

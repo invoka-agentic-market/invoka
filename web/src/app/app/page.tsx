@@ -617,6 +617,7 @@ export default function HomePage() {
                         <Pill tone={s.trackRecord && s.trackRecord.runs > 0 ? "good" : "neutral"}>
                           {s.trackRecord ? `${s.trackRecord.runs} past run${s.trackRecord.runs === 1 ? "" : "s"}` : "no history"}
                         </Pill>
+                        {!s.onEns && <Pill tone="bad">not on ENS yet</Pill>}
                         {s.codeMatchesEns !== null && (
                           <Pill tone={s.codeMatchesEns ? "good" : "bad"}>
                             {s.codeMatchesEns ? "code verified" : "code changed"}
