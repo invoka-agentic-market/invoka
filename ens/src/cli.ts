@@ -16,6 +16,7 @@ const usage = `Usage:
   find [words...]             list services under the parent name (optional text filter)
   describe <ens-name>         records + track record of one service
   run <ens-name> [url...]    run a demo sample or pass public mzML URLs (pays with x402 when AGENT_PRIVATE_KEY is set)
+  run <ens-name> key=value   text services, e.g. run explain-tx.invoka.eth tx_hash=0x… chain=base
 
 ENSv2 agent fleet (Sepolia). Each prints a simulated dry run; add --send to broadcast:
   snapshot                    every record of the parent and its agents, and how each name resolves
@@ -128,7 +129,11 @@ async function main() {
       return verify(await loadFleet(), args.filter((a) => !a.startsWith("--")));
     case "run": {
       if (!args[0]) throw new Error("run needs an ENS name");
-      return print(await callService(args[0], args.slice(1), undefined, process.env.GOAL));
+      // key=value arguments are a text service's input (explain-tx tx_hash=0x… chain=base); others are file URLs.
+      const rest = args.slice(1);
+      const pairs = rest.filter((a) => /^[a-z_]+=/.test(a)).map((a) => [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]);
+      const input = pairs.length ? Object.fromEntries(pairs) : undefined;
+      return print(await callService(args[0], rest.filter((a) => !/^[a-z_]+=/.test(a)), undefined, process.env.GOAL, input));
     }
     default:
       console.log(usage);

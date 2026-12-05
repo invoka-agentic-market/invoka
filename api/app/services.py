@@ -309,7 +309,7 @@ def service_records(service: Service, settings: Settings) -> dict[str, str]:
         agent_context = (
             f"{service.title}. {service.description} "
             f"Input: JSON {example} (fields: "
-            + "; ".join(f"{f.name}{'' if f.required else ' (optional)'}: {f.description}" for f in service.fields)
+            + "; ".join(f"{f.name}{'' if f.required else ' (optional)'}: {f.description.rstrip('.')}" for f in service.fields)
             + f"). Call the MCP tool run_service with service=\"{service.label}\" and input={{...}}, "
             f"or POST that JSON to {run_url}. "
             "Every run returns a report with input and result hashes."

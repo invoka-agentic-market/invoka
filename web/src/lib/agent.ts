@@ -29,6 +29,8 @@ export interface AgentAction {
   reason: string;
   goal: string;
   noise_threshold_percent: number | null;
+  /** Text services (explain-tx): the input the agent read from the request, e.g. {tx_hash, chain}. */
+  input?: Record<string, string> | null;
 }
 
 /** One tool call, shown in the chat so the user sees what the agent did. */
@@ -86,6 +88,7 @@ Your job:
    - One sample, overview of what is in it: the profile service.
    - Wants compound names / identification: the identify service.
    - Two or more samples to compare: the compare service.
+   - A blockchain transaction to understand (a 0x… hash of 64 hex characters): the explain-tx service. Pass the hash as tx_hash, and the chain if the user named one.
    Use each service's description and agent-context to confirm.
 4. Explain the choice, required input and price. ${demoOnly
   ? "This deployment runs a free bundled synthetic sample. Invite the user to run the sample. Do not ask for a file or payment."
@@ -124,6 +127,11 @@ const TOOLS = [
           noise_threshold_percent: {
             type: "number",
             description: "Optional. Only if the user asks for more or fewer peaks (default 2.5; lower finds smaller peaks).",
+          },
+          tx_hash: { type: "string", description: "explain-tx only: the transaction hash from the user's message." },
+          chain: {
+            type: "string",
+            description: "explain-tx only, optional: ethereum, base, sepolia or base-sepolia, if the user named the chain.",
           },
         },
         required: ["ens_name", "reason", "goal"],
@@ -196,7 +204,11 @@ function catalog(services: ServiceEntry[]) {
     description: s.records.description,
     agent_context: s.records["agent-context"],
     price: s.price ?? "free",
-    inputs: s.manifest?.input?.mode === "demo" ? "Bundled synthetic sample" : `${fileRule(s)} .mzML file(s)`,
+    inputs: s.manifest?.input?.mode === "demo"
+      ? "Bundled synthetic sample"
+      : s.manifest?.input?.mode === "text"
+        ? `No files. Fields: ${Object.entries(s.manifest.input.fields ?? {}).map(([k, f]) => (f.required === false ? `${k} (optional)` : k)).join(", ")}`
+        : `${fileRule(s)} file(s)`,
     published_on_ens: s.onEns,
     pays_to: s.address,
     past_runs: s.trackRecord?.runs ?? 0,
@@ -283,19 +295,23 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext, mode: 
             break;
           }
           const noise = Number(args.noise_threshold_percent);
+          const text = svc.manifest?.input?.mode === "text";
+          const txHash = typeof args.tx_hash === "string" ? args.tx_hash.trim().slice(0, 80) : "";
+          const chain = typeof args.chain === "string" ? args.chain.trim().slice(0, 40) : "";
           action = {
             type: "choose_service",
             service: svc.name,
             reason: String(args.reason ?? "").slice(0, 500),
             goal: String(args.goal ?? "").slice(0, 2000),
             noise_threshold_percent: Number.isFinite(noise) && noise > 0 && noise <= 100 ? noise : null,
+            input: text ? { ...(txHash ? { tx_hash: txHash } : {}), ...(chain ? { chain } : {}) } : null,
           };
           steps.push({ tool: "choose_service", summary: `Chose ${svc.name} (${svc.price ?? "free"})` });
           result = {
             ok: true,
             service: svc.name,
             price: svc.price ?? "free",
-            files_needed: svc.manifest?.input?.mode === "demo" ? 0 : fileRule(svc),
+            files_needed: svc.manifest?.input?.mode === "demo" || svc.manifest?.input?.mode === "text" ? 0 : fileRule(svc),
             files_added: ctx.files.length,
           };
           break;

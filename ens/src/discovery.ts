@@ -31,7 +31,7 @@ export interface ServiceInfo {
   name: string;
   records: Records;
   /** Parsed `xyz.invoka.service` record. */
-  service: { v: number; input: string; files: string; run: string } | null;
+  service: { v: number; input: string; files: string; run: string; fields?: string } | null;
   /** ENS addr record: the wallet that gets paid. */
   address: string | null;
   /** e.g. "0.50 USDC", or null when the service is free. */
@@ -186,18 +186,24 @@ export async function callService(
   fileUrls: string[],
   noiseThresholdPercent?: number,
   goal?: string,
+  input?: Record<string, string>,
 ): Promise<unknown> {
   const info = await describeService(name);
   const runUrl = info.service?.run;
   if (!runUrl) throw new Error(`${name} has no ${SERVICE_KEY} record with a run URL.`);
   const demo = info.service?.input === "demo";
+  // Text-input services (e.g. explain-tx) take {"input": {...}} instead of files.
+  const text = info.service?.input === "text";
   if (demo && (fileUrls.length > 0 || noiseThresholdPercent !== undefined)) {
     throw new Error(`${name} runs its bundled demo sample without arguments.`);
   }
-  if (!demo && fileUrls.length === 0) {
+  if (text && !input) {
+    throw new Error(`${name} takes an input object (fields: ${info.service?.fields ?? "see agent-context"}), not files.`);
+  }
+  if (!demo && !text && fileUrls.length === 0) {
     throw new Error(`${name} needs at least one public mzML file URL.`);
   }
-  const body = demo ? undefined : JSON.stringify({
+  const body = demo ? undefined : JSON.stringify(text ? { input, goal: goal ?? null } : {
     file_urls: fileUrls,
     noise_threshold_percent: noiseThresholdPercent ?? null,
     goal: goal ?? null,
