@@ -10,7 +10,7 @@ from app.ai_report import AIReportError, read_ai_report, write_ai_report
 from app.config import Settings, get_settings
 from app.demo import demo_reports, read_demo, run_demo as run_sample
 from app.reports import list_reports, load_report
-from app.runner import execute_from_urls
+from app.runner import execute_from_urls, execute_input
 from app.payments import PaymentRequired
 from app.services import Service, available_services, ens_name, manifest, payment_info
 
@@ -19,7 +19,8 @@ mcp = MCPServer(
     instructions=(
         "Invoka services. Each service is also an ENS name "
         "(e.g. gcms-profile.<parent>.eth). Use list_services for each service's "
-        "supported inputs and get_reports for previous results."
+        "supported inputs and get_reports for previous results. File services take "
+        "file_urls; text services such as explain-tx take input={...} instead."
     ),
 )
 
@@ -41,15 +42,19 @@ def _service(name: str, settings: Settings) -> Service:
 
 async def run_service(
     service: str,
-    file_urls: list[str],
+    file_urls: list[str] | None = None,
     noise_threshold_percent: float = 2.5,
     payment_signature: str | None = None,
     goal: str | None = None,
+    input: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run a service on public mzML file URLs.
+    """Run a service on public file URLs, or on a JSON input for text services.
 
-    service: the service label (e.g. "gcms-profile") or its full ENS name.
-    file_urls: http(s) URLs of .mzML or .mzML.gz files.
+    service: the service label (e.g. "gcms-profile", "explain-tx") or its full ENS name.
+    file_urls: http(s) URLs of the input files (.mzML, .mzML.gz, or a CSV/XLSX table for ld50-fit).
+    input: for text services instead of files, e.g. explain-tx:
+      {"tx_hash": "0x…", "chain": "base-sepolia"} (chain is optional: ethereum, base,
+      sepolia or base-sepolia; empty means look on all of them).
     payment_signature: x402 PaymentPayload, base64-encoded (the PAYMENT-SIGNATURE
       header value). Call quote first: it returns the x402 requirements to sign.
     goal: what the user wants to learn; used by the AI-written report.
@@ -59,13 +64,23 @@ async def run_service(
     settings = get_settings()
     svc = _service(service, settings)
     try:
+        if svc.takes_text:
+            report, _ = await execute_input(
+                svc,
+                input or {},
+                settings,
+                payment_signature,
+                f"{settings.public_url}/services/{svc.label}/run-input",
+                goal=goal,
+            )
+            return report
         report, _ = await execute_from_urls(
             svc,
-            file_urls,
+            file_urls or [],
             noise_threshold_percent,
             settings,
             payment_signature,
-            f"{settings.public_url}/services/{label}/run-from-urls",
+            f"{settings.public_url}/services/{svc.label}/run-from-urls",
             goal=goal,
         )
     except PaymentRequired as exc:

@@ -89,22 +89,38 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       uploads?: unknown;
       goal?: unknown;
       noise_threshold_percent?: unknown;
+      input?: unknown;
     } | null;
-    const uploads = Array.isArray(input?.uploads) ? input.uploads.filter((u): u is string => typeof u === "string") : [];
-    if (!uploads.length || uploads.length > 10 || uploads.some((u) => !u.startsWith("invoka-uploads/") || !u.includes(`/${user}/`))) {
-      return NextResponse.json({ error: "Upload your .mzML files first.", steps }, { status: 400 });
+    const goal = typeof input?.goal === "string" ? input.goal.slice(0, 2000) : null;
+    if (service.manifest?.input?.mode === "text") {
+      // Text-input services (explain-tx): no files, the fields go as {"input": {...}}.
+      const fields = input?.input && typeof input.input === "object" ? (input.input as Record<string, unknown>) : {};
+      const values = Object.fromEntries(
+        Object.entries(fields)
+          .filter(([k, v]) => typeof v === "string" && v.trim() && k in (service.manifest?.input?.fields ?? {}))
+          .map(([k, v]) => [k, (v as string).trim().slice(0, 200)]),
+      );
+      const url = serviceEndpoint(service.manifest?.endpoints?.run_input ?? service.manifest?.endpoints?.run, `/services/${service.label}/run-input`);
+      if (!url) return NextResponse.json({ error: `${service.name} has no run-input endpoint.`, steps }, { status: 404 });
+      const body = JSON.stringify({ input: values, user, goal, include_result: true });
+      send = (headers) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+    } else {
+      const uploads = Array.isArray(input?.uploads) ? input.uploads.filter((u): u is string => typeof u === "string") : [];
+      if (!uploads.length || uploads.length > 10 || uploads.some((u) => !u.startsWith("invoka-uploads/") || !u.includes(`/${user}/`))) {
+        return NextResponse.json({ error: "Upload your .mzML files first.", steps }, { status: 400 });
+      }
+      const url = serviceEndpoint(service.manifest?.endpoints?.run_from_urls, `/services/${service.label}/run-from-urls`);
+      if (!url) return NextResponse.json({ error: `${service.name} cannot read uploaded files.`, steps }, { status: 404 });
+      const noise = Number(input?.noise_threshold_percent);
+      const body = JSON.stringify({
+        uploads,
+        user,
+        goal,
+        noise_threshold_percent: Number.isFinite(noise) ? noise : null,
+        include_result: true,
+      });
+      send = (headers) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
     }
-    const url = serviceEndpoint(service.manifest?.endpoints?.run_from_urls, `/services/${service.label}/run-from-urls`);
-    if (!url) return NextResponse.json({ error: `${service.name} cannot read uploaded files.`, steps }, { status: 404 });
-    const noise = Number(input?.noise_threshold_percent);
-    const body = JSON.stringify({
-      uploads,
-      user,
-      goal: typeof input?.goal === "string" ? input.goal.slice(0, 2000) : null,
-      noise_threshold_percent: Number.isFinite(noise) ? noise : null,
-      include_result: true,
-    });
-    send = (headers) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
   } else {
     const form = await request.formData();
     form.set("user", user!);

@@ -27,14 +27,32 @@ import httpx
 from app.config import Settings
 from app.demo import run_demo
 from app.payments import PaymentRequired, encode_header, payment_required
-from app.runner import execute_from_urls
-from app.services import DEMO_LABEL, Service, code_sha256, ens_name, payment_info, service_urls, validate_file_count
+from app.runner import execute_from_urls, execute_input
+from app.services import (
+    DEMO_LABEL,
+    Service,
+    code_sha256,
+    ens_name,
+    input_spec,
+    payment_info,
+    service_urls,
+    validate_file_count,
+    validate_text_input,
+)
 
 X402_EXTENSION = "https://github.com/google-agentic-commerce/a2a-x402/blob/main/spec/v0.2"
 VERSIONS = ("1.0", "0.3")
 MODES = ["application/json", "text/plain"]
 
 _URL = re.compile(r"https?://[^\s<>\"']+")
+_TX_HASH = re.compile(r"0x[0-9a-fA-F]{64}")
+# Chain words people write in a message ("explain 0x… on base sepolia").
+_CHAIN_WORDS = (
+    ("base-sepolia", ("base-sepolia", "base sepolia", "basesepolia")),
+    ("sepolia", ("sepolia",)),
+    ("base", ("base",)),
+    ("ethereum", ("ethereum", "mainnet")),
+)
 _TASK_PREFIX = "inv1."
 _MAX_URL = 1024
 _TASKS: OrderedDict[str, dict[str, Any]] = OrderedDict()  # recent tasks of this process
@@ -72,7 +90,29 @@ def agent_card(service: Service, settings: Settings) -> dict[str, Any]:
     files = str(service.min_files) if service.min_files == service.max_files else f"{service.min_files}-{service.max_files}"
     price = f"{service.price} {settings.payment_symbol}"
     skills: list[dict[str, Any]] = []
-    if not settings.demo_only:
+    if not settings.demo_only and service.takes_text:
+        paid = (
+            f" Price: {price} per run, paid with x402 on {settings.payment_network} before the result is returned."
+            if settings.payments_enabled
+            else ""
+        )
+        fields = ", ".join(f.name + ("" if f.required else " (optional)") for f in service.fields)
+        example = {f.name: f.example for f in service.fields if f.example}
+        skills.append({
+            "id": service.label,
+            "name": service.title,
+            "description": (
+                f"{service.description} Send a data part {{\"input\": {{...}}}} with {fields}, "
+                "or just write the transaction hash (and chain) in text. A message without one gets the price."
+                f"{paid}"
+            ),
+            "tags": ["ethereum", "base", "transactions", "explainer", "ens"],
+            "examples": [json.dumps({"input": example}), f"Explain {example.get('tx_hash', '0x…')} on base-sepolia",
+                         "What does a run cost?"],
+            "inputModes": MODES,
+            "outputModes": MODES,
+        })
+    elif not settings.demo_only:
         paid = (
             f" Price: {price} per run, paid with x402 on {settings.payment_network} before the result is returned."
             if settings.payments_enabled
@@ -196,12 +236,16 @@ async def _send_message(service: Service, settings: Settings, rid: Any, params: 
         bundle = await run_demo(settings)
         task = _done(service, settings, str(uuid.uuid4()), context_id, bundle["report"])
         return _ok(rid, _send_result(_task_json(task, v1), v1))
-    if not request["file_urls"]:
+    has_work = bool(request["input"]) if service.takes_text else bool(request["file_urls"])
+    if not has_work:
         return _ok(rid, _send_result(_quote(service, settings, context_id, request["raw_file"], v1), v1))
 
     task_id = _encode_task(service, context_id, request)
     try:
-        validate_file_count(service, len(request["file_urls"]))
+        if service.takes_text:
+            validate_text_input(service, request["input"])
+        else:
+            validate_file_count(service, len(request["file_urls"]))
         if settings.demo_only:
             raise ValueError("The public demo runs the bundled sample only: send \"sample\" to gcms-profile.")
     except ValueError as exc:
@@ -221,10 +265,16 @@ async def _run(
     noise = float(noise) if isinstance(noise, (int, float)) else settings.default_noise_threshold_percent
     header = encode_header(payload) if payload is not None else None
     try:
-        report, _ = await execute_from_urls(
-            service, request["file_urls"], noise, settings, header, service_urls(service, settings)["a2a"],
-            request.get("goal"), None,
-        )
+        if service.takes_text:
+            report, _ = await execute_input(
+                service, request.get("input") or {}, settings, header, service_urls(service, settings)["a2a"],
+                request.get("goal"), None,
+            )
+        else:
+            report, _ = await execute_from_urls(
+                service, request["file_urls"], noise, settings, header, service_urls(service, settings)["a2a"],
+                request.get("goal"), None,
+            )
     except PaymentRequired as exc:
         required = exc.required or _required(service, settings)
         meta = {"x402.payment.status": "payment-failed", "x402.payment.error": _payment_error(str(exc)),
@@ -273,6 +323,16 @@ def _payment_task(service: Service, settings: Settings, task_id: str, context_id
 def _quote(service: Service, settings: Settings, context_id: str, raw_file: bool, v1: bool) -> dict[str, Any]:
     files = f"{service.min_files}" if service.min_files == service.max_files else f"{service.min_files} to {service.max_files}"
     price = f"{service.price} {settings.payment_symbol}" if settings.payments_enabled else None
+    if service.takes_text:
+        text = (f"{service.title}: {price or 'free'} per run. Send {{\"input\": {{...}}}} with "
+                f"{', '.join(f.name for f in service.fields)}, or write the transaction hash in text.")
+        data = {
+            "service": ens_name(service, settings),
+            "price": price,
+            "payment": payment_info(service, settings),
+            "input": {"fields": input_spec(service)},
+        }
+        return _message_json(text, data, context_id, v1)
     text = f"{service.title}: {price or 'free'} per run. Send {files} public mzML file URL(s) to run it."
     if raw_file:
         text += " File bytes are not accepted; send URLs."
@@ -327,6 +387,7 @@ def _read_message(message: dict[str, Any]) -> dict[str, Any]:
     file_urls = [u for u in [*listed, *urls, *found] if isinstance(u, str) and u.startswith(("https://", "http://")) and len(u) <= _MAX_URL]
     goal = data.get("goal") if isinstance(data.get("goal"), str) else _URL.sub("", text).strip()
     return {
+        "input": _text_input(data, text),
         "file_urls": list(dict.fromkeys(file_urls)),
         "goal": (goal or "")[:500] or None,
         "noise": data.get("noise_threshold_percent"),
@@ -335,11 +396,27 @@ def _read_message(message: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _text_input(data: dict[str, Any], text: str) -> dict[str, Any]:
+    """A text service's input from a data part ({"input": {...}} or the fields at top level), or from text."""
+    if isinstance(data.get("input"), dict):
+        return {k: v for k, v in data["input"].items() if isinstance(v, (str, int))}
+    found = {k: data[k] for k in ("tx_hash", "chain") if isinstance(data.get(k), str)}
+    if "tx_hash" not in found and (match := _TX_HASH.search(text)):
+        found["tx_hash"] = match.group(0)
+        lowered = text.lower()
+        for key, words in _CHAIN_WORDS:
+            if any(re.search(rf"\b{re.escape(w)}\b", lowered) for w in words):
+                found.setdefault("chain", key)
+                break
+    return found
+
+
 def _encode_task(service: Service, context_id: str, request: dict[str, Any]) -> str:
+    work = {"input": request["input"]} if service.takes_text else {"file_urls": request["file_urls"]}
     body = {
         "s": service.label,
         "c": context_id,
-        "r": {"file_urls": request["file_urls"], "goal": request.get("goal"), "noise": request.get("noise")},
+        "r": {**work, "goal": request.get("goal"), "noise": request.get("noise")},
         "n": uuid.uuid4().hex[:12],
     }
     raw = json.dumps(body, separators=(",", ":")).encode()
@@ -357,6 +434,8 @@ def _decode_task(task_id: Any, service: Service) -> dict[str, Any] | None:
     if not isinstance(body, dict) or body.get("s") != service.label or not isinstance(body.get("r"), dict):
         return None
     request = body["r"]
+    if service.takes_text:
+        return body if isinstance(request.get("input"), dict) and request["input"] else None
     urls = request.get("file_urls")
     if not isinstance(urls, list) or not urls or not all(isinstance(u, str) for u in urls):
         return None

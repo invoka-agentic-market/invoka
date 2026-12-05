@@ -34,6 +34,24 @@ Rules:
   ## Limits
   ## Suggested next steps"""
 
+TX_SYSTEM_PROMPT = """You write reports about blockchain transactions for people who are not developers,
+from the output of an automated transaction-explainer service.
+
+Rules:
+- Use only the data provided. Never invent amounts, names, prices or purposes.
+- Names come from ENS primary names or a list of well-known contracts; say an address is unnamed when it is.
+- If the data cannot answer the user's question, say what is missing.
+- Write in Markdown, about 200 to 400 words, with these sections:
+  ## Summary
+  ## Who was involved
+  ## What moved
+  ## Cost
+  ## Things to check"""
+
+
+def _system_prompt(report: dict[str, Any]) -> str:
+    return TX_SYSTEM_PROMPT if report.get("label") == "explain-tx" else SYSTEM_PROMPT
+
 
 class AIReportError(Exception):
     pass
@@ -89,21 +107,28 @@ _RETRY_STATUS = {429, 500, 502, 503, 504}
 _RETRY_DELAYS = (2.0, 5.0, 10.0)
 
 
-async def _call_with_retries(settings: Settings, report: dict[str, Any], mode: str) -> httpx.Response:
+async def _call_with_retries(
+    settings: Settings,
+    report: dict[str, Any] | None,
+    mode: str,
+    messages: list[dict[str, str]] | None = None,
+    limits: tuple[int, float] | None = None,
+    delays: tuple[float, ...] = _RETRY_DELAYS,
+) -> httpx.Response:
     """POST to the chat API, retrying when the provider is busy. Raises AIReportError."""
     api_url, api_key, model = settings.ai_providers[mode]
-    max_tokens, timeout = _LIMITS[mode]
+    max_tokens, timeout = limits or _LIMITS[mode]
     body = {
         "model": model,
         "max_tokens": max_tokens,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _prompt(report)},
+        "messages": messages or [
+            {"role": "system", "content": _system_prompt(report or {})},
+            {"role": "user", "content": _prompt(report or {})},
         ],
     }
     resp: httpx.Response | None = None
     async with httpx.AsyncClient(timeout=timeout) as client:
-        for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
+        for attempt, delay in enumerate((*delays, None)):
             try:
                 resp = await client.post(
                     f"{api_url}/chat/completions",
@@ -142,6 +167,28 @@ def _prompt(report: dict[str, Any]) -> str:
 
 class AIModeUnavailable(AIReportError):
     pass
+
+
+async def short_ai_summary(
+    settings: Settings, system: str, user: str, max_tokens: int = 400, timeout: float = 30.0
+) -> tuple[str, str]:
+    """A few sentences from the standard model, for a result page. Returns (model, text).
+
+    Kept short and quick (one retry) because it runs inside a paid run; callers keep their
+    own deterministic result when this raises AIReportError.
+    """
+    if "standard" not in settings.ai_providers:
+        raise AIModeUnavailable("AI summaries are not configured (set AI_API_KEY and AI_MODEL).")
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    resp = await _call_with_retries(settings, None, "standard", messages, (max_tokens, timeout), (2.0,))
+    try:
+        content = resp.json()["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise AIReportError("Unexpected response from the AI provider.") from exc
+    text = _THINK.sub("", content).strip()
+    if not text:
+        raise AIReportError("The AI provider returned an empty summary.")
+    return settings.ai_providers["standard"][2], text
 
 
 async def write_ai_report(settings: Settings, report: dict[str, Any], mode: str = "standard") -> dict[str, Any]:

@@ -149,8 +149,42 @@ export function ForecastMock() {
   );
 }
 
+/** explain-tx: a transaction turned into a sentence and a money flow (example names). */
+export function TxExplainMock() {
+  const node = (x: number, label: string, sub: string, color: string) => (
+    <g>
+      <rect x={x} y={78} width={88} height={40} rx={8} fill="#111827" stroke={color} />
+      <text x={x + 44} y={95} textAnchor="middle" fontSize="9" fill="#e5e7eb">{label}</text>
+      <text x={x + 44} y={108} textAnchor="middle" fontSize="7.5" fill="#9ca3af">{sub}</text>
+    </g>
+  );
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Example: a transaction explained as a sentence and a transfer">
+      <text x={12} y={24} fontSize="8.5" fill="#6b7280" fontFamily="monospace">0x4779…7616 · Base Sepolia</text>
+      <text x={12} y={44} fontSize="10.5" fill="#f3f4f6">concierge.invoka.eth swapped</text>
+      <text x={12} y={59} fontSize="10.5" fill="#f3f4f6">0.00012 ETH for <tspan fill="#60a5fa">0.5 USDC</tspan> on Uniswap</text>
+      {node(12, "concierge.invoka.eth", "buyer agent", "#3b82f6")}
+      {node(220, "Uniswap pool", "0.3% fee", "#6b7280")}
+      <path d="M100,91 L220,91" stroke="#60a5fa" strokeWidth="1.4" markerEnd="url(#tx-arrow)" />
+      <path d="M220,106 L100,106" stroke="#34d399" strokeWidth="1.4" markerEnd="url(#tx-arrow-g)" />
+      <text x={160} y={86} textAnchor="middle" fontSize="8" fill="#93c5fd">0.00012 ETH</text>
+      <text x={160} y={118} textAnchor="middle" fontSize="8" fill="#6ee7b7">0.5 USDC</text>
+      <text x={12} y={148} fontSize="8.5" fill="#9ca3af">✓ success · fee 0.0000015 ETH · 2 transfers</text>
+      <defs>
+        <marker id="tx-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0,0 L8,4 L0,8 Z" fill="#60a5fa" />
+        </marker>
+        <marker id="tx-arrow-g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0,0 L8,4 L0,8 Z" fill="#34d399" />
+        </marker>
+      </defs>
+    </svg>
+  );
+}
+
 export const CATEGORY_CHART: Record<string, () => React.ReactElement> = {
   "lab-gcms": ChromatogramMock,
   "lab-ld50": DoseResponseMock,
+  "onchain-tx": TxExplainMock,
   forecast: ForecastMock,
 };

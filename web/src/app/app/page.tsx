@@ -5,6 +5,7 @@ import { useConnection } from "wagmi";
 import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { BuyerAgentCard } from "@/components/BuyerAgentCard";
 import { DoseResponseView } from "@/components/DoseResponseView";
+import { TxExplainView } from "@/components/TxExplainView";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
 import { PrivateAnalysis } from "@/components/PrivateAnalysis";
@@ -24,6 +25,7 @@ import {
   type StepState,
 } from "@/components/ui";
 import { isDoseResponse } from "@/types/doseresponse";
+import { isTxExplain, TX_CHAINS, TX_EXAMPLES, TX_HASH_PATTERN } from "@/types/txexplain";
 import type { GcmsApiResponse } from "@/types/gcms";
 
 /** What a service takes, for the file picker and its wording. */
@@ -51,7 +53,8 @@ interface ServiceEntry {
     title?: string;
     code_sha256?: string;
     kind?: string;
-    input?: { min_files: number; max_files: number };
+    /** mode "text": no files; the service takes {"input": {...}} (explain-tx: tx_hash, chain). */
+    input?: { mode?: string; min_files: number; max_files: number };
   } | null;
   trackRecord: { runs: number; last_run_at: string | null } | null;
   codeMatchesEns: boolean | null;
@@ -149,6 +152,9 @@ export default function HomePage() {
   // Order
   const [files, setFiles] = useState<File[]>([]);
   const [goal, setGoal] = useState("");
+  // Text-input services (explain-tx).
+  const [txHash, setTxHash] = useState("");
+  const [txChain, setTxChain] = useState("");
   const [reportMode, setReportMode] = useState<ReportMode>("standard");
   const [noiseThreshold, setNoiseThreshold] = useState("2.5");
   const [dragging, setDragging] = useState(false);
@@ -225,6 +231,10 @@ export default function HomePage() {
   const minFiles = service?.manifest?.input?.min_files ?? 1;
   const maxFiles = service?.manifest?.input?.max_files ?? 10;
   const fileCountOk = files.length >= minFiles && files.length <= maxFiles;
+  const textInput = service?.manifest?.input?.mode === "text";
+  const txOk = TX_HASH_PATTERN.test(txHash.trim());
+  /** The service has what it needs: its files, or for a text service a valid hash. */
+  const inputOk = textInput ? txOk : fileCountOk;
   const demoOnly = directory?.demoOnly === true;
   const privateAnalysesAvailable = directory?.privateAnalysesAvailable === true;
   const hostedAiAvailable = Boolean(directory?.chatAvailable || directory?.aiReportsAvailable);
@@ -271,6 +281,7 @@ export default function HomePage() {
   const newAnalysis = () => {
     resetRun();
     setFiles([]);
+    setTxHash("");
     setGoal("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -283,6 +294,13 @@ export default function HomePage() {
     setCategory(null);
     if (action.goal) setGoal(action.goal);
     if (action.noise_threshold_percent !== null) setNoiseThreshold(String(action.noise_threshold_percent));
+    // explain-tx: the agent read the hash (and maybe the chain) from the request.
+    const hash = action.input?.tx_hash ?? action.goal?.match(/0x[0-9a-fA-F]{64}/)?.[0];
+    if (hash) setTxHash(hash);
+    if (action.input?.chain) {
+      const chain = action.input.chain.toLowerCase().replace(/\s+/g, "-");
+      setTxChain(TX_CHAINS.some((c) => c.key === chain) ? chain : "");
+    }
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
@@ -304,7 +322,7 @@ export default function HomePage() {
   };
 
   const handleRun = async () => {
-    if (!service?.manifest || busy || (!demoOnly && (!signedIn || !fileCountOk || !agentReady))) return;
+    if (!service?.manifest || busy || (!demoOnly && (!signedIn || !inputOk || !agentReady))) return;
     resetRun();
     const started = performance.now();
     try {
@@ -312,7 +330,14 @@ export default function HomePage() {
       const noise = Number.parseFloat(noiseThreshold);
       let body: BodyInit | undefined;
       let headers: HeadersInit | undefined;
-      if (!demoOnly && directory?.blobUploads && session) {
+      if (!demoOnly && textInput) {
+        // No files: the service reads the chain itself.
+        body = JSON.stringify({
+          input: { tx_hash: txHash.trim(), ...(txChain ? { chain: txChain } : {}) },
+          goal: goal.trim() || null,
+        });
+        headers = { "content-type": "application/json" };
+      } else if (!demoOnly && directory?.blobUploads && session) {
         // Hosted: put each file in the user's private upload folder, then run on those.
         const { uploadPresigned } = await import("@vercel/blob/client");
         const uploads: string[] = [];
@@ -376,7 +401,7 @@ export default function HomePage() {
     { label: "Review report", done: Boolean(report) },
   ] : [
     { label: "Sign in", done: signedIn },
-    { label: "Choose service & data", done: Boolean(service && fileCountOk) || phase === "done" },
+    { label: "Choose service & data", done: Boolean(service && inputOk) || phase === "done" },
     { label: "Pay & run", done: phase === "done" },
     { label: "Report", done: aiPhase === "done" },
   ];
@@ -408,8 +433,8 @@ export default function HomePage() {
       ? "Sign in to continue"
       : !service
         ? "Choose a service"
-        : !fileCountOk
-          ? `Add ${fileRule(minFiles, maxFiles)}`
+        : !inputOk
+          ? textInput ? "Paste a transaction hash" : `Add ${fileRule(minFiles, maxFiles)}`
           : !agentReady
             ? "Buyer agent not configured"
             : isPaid
@@ -682,12 +707,72 @@ export default function HomePage() {
               <div>
                 <h2 className="text-base font-semibold text-white">Your data and question</h2>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  {service
-                    ? `${service.manifest?.title ?? service.label} needs ${fileRule(minFiles, maxFiles)} ${upload.rule}.`
-                    : "Choose a service first."}
+                  {!service
+                    ? "Choose a service first."
+                    : textInput
+                      ? `${service.manifest?.title ?? service.label} needs a transaction hash. No files.`
+                      : `${service.manifest?.title ?? service.label} needs ${fileRule(minFiles, maxFiles)} ${upload.rule}.`}
                 </p>
               </div>
 
+              {textInput ? (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="tx-hash" className="block text-xs font-medium text-gray-300 mb-1">
+                      Transaction hash
+                    </label>
+                    <input
+                      id="tx-hash"
+                      value={txHash}
+                      disabled={busy}
+                      onChange={(e) => setTxHash(e.target.value)}
+                      placeholder="0x… (64 hex characters)"
+                      spellCheck={false}
+                      className="w-full px-3 py-2 font-mono text-xs bg-gray-950/60 border border-gray-700 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    {txHash.trim() && !txOk && (
+                      <p className="mt-1 text-xs text-amber-300">A transaction hash is 0x followed by 64 hex characters.</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <label htmlFor="tx-chain" className="text-gray-400">Chain</label>
+                    <select
+                      id="tx-chain"
+                      value={txChain}
+                      disabled={busy}
+                      onChange={(e) => setTxChain(e.target.value)}
+                      className="rounded-lg border border-gray-700 bg-gray-950/60 px-2 py-1 text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {TX_CHAINS.map((c) => (
+                        <option key={c.key} value={c.key}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500 mb-1.5">Try one of our own agent&apos;s transactions:</p>
+                    <div className="flex flex-wrap gap-2">
+                      {TX_EXAMPLES.map((ex) => (
+                        <button
+                          key={ex.hash}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setTxHash(ex.hash);
+                            setTxChain(ex.chain);
+                          }}
+                          className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                            txHash.trim().toLowerCase() === ex.hash
+                              ? "border-blue-500 bg-blue-950/50 text-blue-100"
+                              : "border-gray-700 text-gray-300 hover:border-gray-500"
+                          }`}
+                        >
+                          {ex.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (<>
               <label
                 htmlFor="mzml-input"
                 onDragOver={(e) => {
@@ -749,6 +834,7 @@ export default function HomePage() {
                   This service takes {fileRule(minFiles, maxFiles)}; you added {files.length}.
                 </p>
               )}
+              </>)}
 
               <div>
                 <label htmlFor="goal" className="block text-xs font-medium text-gray-300 mb-1">
@@ -759,7 +845,7 @@ export default function HomePage() {
                   rows={2}
                   value={goal}
                   onChange={(e) => setGoal(e.target.value)}
-                  placeholder="e.g. Which compounds dominate this leaf extract?"
+                  placeholder={textInput ? "e.g. Did the agent pay the right service, and what did it cost?" : "e.g. Which compounds dominate this leaf extract?"}
                   className="w-full px-3 py-2 text-sm bg-gray-950/60 border border-gray-700 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 {reportModels.length > 0 && (
@@ -783,7 +869,7 @@ export default function HomePage() {
                 )}
               </div>
 
-              <details className="text-xs">
+              {service?.manifest?.kind !== "txexplain" && <details className="text-xs">
                 <summary className="cursor-pointer text-gray-400 hover:text-gray-200">Advanced settings</summary>
                 <div className="mt-3 max-w-xs">
                   <label htmlFor="noise-threshold" className="block text-gray-300 mb-1">
@@ -801,7 +887,7 @@ export default function HomePage() {
                   />
                   <p className="text-gray-500 mt-1">Peaks below this share of the largest signal are ignored.</p>
                 </div>
-              </details>
+              </details>}
             </Card>)}
             {!demoOnly && <MarketServices signedIn={signedIn} />}
           </div>
@@ -819,9 +905,13 @@ export default function HomePage() {
                   <dd className="text-right text-gray-100">{service?.manifest?.title ?? service?.label ?? "—"}</dd>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <dt className="text-gray-400">Files</dt>
-                  <dd className={fileCountOk ? "text-gray-100" : "text-amber-300"}>
-                    {demoOnly ? "Bundled sample" : `${files.length} / ${fileRule(minFiles, maxFiles)}`}
+                  <dt className="text-gray-400">{textInput ? "Transaction" : "Files"}</dt>
+                  <dd className={inputOk ? "text-gray-100" : "text-amber-300"}>
+                    {demoOnly
+                      ? "Bundled sample"
+                      : textInput
+                        ? txOk ? <span className="font-mono text-[11px]">{short(txHash.trim())}</span> : "none yet"
+                        : `${files.length} / ${fileRule(minFiles, maxFiles)}`}
                   </dd>
                 </div>
                 {!demoOnly && <div className="flex justify-between gap-3">
@@ -843,7 +933,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleRun}
-                disabled={busy || !service?.manifest || (!demoOnly && (!signedIn || !fileCountOk || !agentReady || service.payeeMismatch))}
+                disabled={busy || !service?.manifest || (!demoOnly && (!signedIn || !inputOk || !agentReady || service.payeeMismatch))}
                 className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2"
               >
                 {busy && <Spinner />} {buttonLabel}
@@ -1071,7 +1161,9 @@ export default function HomePage() {
             )}
 
             {tab === "data" && result && (
-              isDoseResponse(result)
+              isTxExplain(result)
+                ? <TxExplainView response={result} />
+                : isDoseResponse(result)
                 ? <DoseResponseView response={result} />
                 : <GcmsResultsView response={result} />
             )}

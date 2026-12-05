@@ -11,6 +11,8 @@ export interface AgentAction {
   reason: string;
   goal: string;
   noise_threshold_percent: number | null;
+  /** Text services (explain-tx): e.g. {tx_hash, chain} read from the request. */
+  input?: Record<string, string> | null;
 }
 
 interface Step {
@@ -31,6 +33,7 @@ const EXAMPLES = [
   "What compounds are in my essential oil sample?",
   "Give me a quick overview of this chromatogram.",
   "Are my two extracts chemically different?",
+  "What happened in tx 0x4779ae8c84da78d5250a0fd0eaf5c2746dfc42c24bcc5048b9d9032bfd837616?",
 ];
 
 const STEP_ICON: Record<string, string> = {

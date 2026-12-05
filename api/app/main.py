@@ -26,7 +26,7 @@ from app.mcp_server import mcp
 from app.payments import HEADER_REQUIRED, HEADER_RESPONSE, PaymentRequired, encode_header, settlement_header
 from app.private_analysis import InvalidSample, run_private_sample
 from app.reports import list_reports, load_report, load_result, stats
-from app.runner import charge, execute, execute_from_uploads, execute_from_urls, safe_filename, temp_path
+from app.runner import charge, execute, execute_from_uploads, execute_from_urls, execute_input, safe_filename, temp_path
 from app.services import Service, available_services, ens_records, manifest, payment_info, validate_file_count
 
 logging.basicConfig(
@@ -81,7 +81,7 @@ async def restrict_demo_inputs(request: Request, call_next) -> Response:
     path = request.url.path.rstrip("/")
     if (
         request.method == "POST" and get_settings().demo_only
-        and path.startswith("/services/") and path.rsplit("/", 1)[-1] in {"run", "run-from-urls"}
+        and path.startswith("/services/") and path.rsplit("/", 1)[-1] in {"run", "run-from-urls", "run-input"}
     ):
         return JSONResponse(status_code=403, content={"detail": "Use the bundled sample at /services/gcms-profile/run-demo."})
     return await call_next(request)
@@ -96,6 +96,23 @@ class RunFromUrlsRequest(BaseModel):
     goal: str | None = None
     # The signed-in person the run is for (their agent pays).
     user: str | None = None
+
+
+class RunInputRequest(BaseModel):
+    # The service's fields, e.g. {"tx_hash": "0x…", "chain": "base"} for explain-tx.
+    input: dict[str, Any] = Field(default_factory=dict)
+    include_result: bool = True
+    goal: str | None = None
+    user: str | None = None
+
+
+def _no_files(service: Service) -> None:
+    """Text-input services refuse the file routes before anything is charged."""
+    if service.takes_text:
+        try:
+            validate_file_count(service, 0)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.exception_handler(PaymentRequired)
@@ -201,6 +218,7 @@ async def run_upload(
     price cheaply before uploading).
     """
     service = _service(label)
+    _no_files(service)
     settings = get_settings()
     resource = f"{settings.public_url}/services/{label}/run"
     if settings.payments_enabled and not payment_signature:
@@ -242,6 +260,7 @@ async def run_from_urls(
 ) -> JSONResponse:
     """Run a service on public file URLs (used by agents). Returns the report. x402 when paid."""
     service = _service(label)
+    _no_files(service)
     settings = get_settings()
     resource = f"{settings.public_url}/services/{label}/run-from-urls"
     noise = body.noise_threshold_percent if body.noise_threshold_percent is not None else settings.default_noise_threshold_percent
@@ -256,6 +275,34 @@ async def run_from_urls(
             report, output = await execute_from_urls(
                 service, body.file_urls, noise, settings, payment_signature, resource, body.goal, body.user
             )
+    except (ValueError, RuntimeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    body_out = {"report": report, "result": output} if body.include_result else {"report": report}
+    return _paid_response(body_out, report)
+
+
+@app.post("/services/{label}/run-input")
+async def run_input(
+    label: str,
+    body: RunInputRequest,
+    payment_signature: Annotated[str | None, Header(alias="PAYMENT-SIGNATURE")] = None,
+) -> JSONResponse:
+    """Run a text-input service (no files), e.g. explain-tx with {"input": {"tx_hash": "0x…"}}.
+
+    Paid services use x402: without PAYMENT-SIGNATURE the reply is 402 with PAYMENT-REQUIRED,
+    even for an empty body, so agents can ask the price first.
+    """
+    service = _service(label)
+    settings = get_settings()
+    if not service.takes_text:
+        raise HTTPException(status_code=400, detail=f"{label} takes files: use /services/{label}/run-from-urls.")
+    resource = f"{settings.public_url}/services/{label}/run-input"
+    if settings.payments_enabled and not payment_signature:
+        await charge(service, settings, None, resource)  # raises PaymentRequired (402)
+    try:
+        report, output = await execute_input(
+            service, body.input, settings, payment_signature, resource, body.goal, body.user
+        )
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     body_out = {"report": report, "result": output} if body.include_result else {"report": report}

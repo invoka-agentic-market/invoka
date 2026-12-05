@@ -66,7 +66,8 @@ server.registerTool(
   "run_service",
   {
     description:
-      "Run a service found on ENS. Resolves its run URL from ENS and sends public mzML file URLs. " +
+      "Run a service found on ENS. Resolves its run URL from ENS and sends public file URLs, or for text " +
+      "services (the xyz.invoka.service record says input \"text\", e.g. explain-tx) an input object. " +
       "Paid services use x402: before signing, this agent runs four checks (name resolves, running " +
       "code hash equals ENS, 402 price/payee/network/token equal ENS, within its cap). If any fails it " +
       "returns refused: true with each check and signs nothing; otherwise it pays from its own key " +
@@ -76,10 +77,14 @@ server.registerTool(
       file_urls: z.array(z.string().url()).default([]).describe("Public mzML URLs. Omit for a bundled demo sample."),
       noise_threshold_percent: z.number().min(0).max(100).optional(),
       goal: z.string().optional().describe("What the user wants to learn (used by the AI report)"),
+      input: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe('Text services only, e.g. explain-tx: {"tx_hash": "0x…", "chain": "base-sepolia"} (chain optional).'),
     },
   },
-  async ({ name, file_urls, noise_threshold_percent, goal }) =>
-    json(await callService(name, file_urls, noise_threshold_percent, goal)),
+  async ({ name, file_urls, noise_threshold_percent, goal, input }) =>
+    json(await callService(name, file_urls, noise_threshold_percent, goal, input)),
 );
 
 server.registerTool(

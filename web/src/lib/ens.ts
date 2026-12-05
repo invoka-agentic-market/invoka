@@ -92,10 +92,16 @@ export interface ServiceEntry {
   manifest: {
     title?: string;
     code_sha256?: string;
-    /** Which analysis runs behind the name: "gcms" or "doseresponse". */
+    /** Which analysis runs behind the name: "gcms", "doseresponse" or "txexplain". */
     kind?: string;
-    input?: { mode?: "demo" | "upload"; min_files: number; max_files: number };
-    endpoints?: { run: string; reports: string; run_from_urls?: string };
+    /** mode "text": no files, the service takes {"input": {...}} with these fields. */
+    input?: {
+      mode?: "demo" | "upload" | "text";
+      min_files: number;
+      max_files: number;
+      fields?: Record<string, { required?: boolean; description?: string; enum?: string[]; example?: string }> | null;
+    };
+    endpoints?: { run: string; reports: string; run_from_urls?: string; run_input?: string };
     payment?: { pay_to: string; amount: string } | null;
   } | null;
   /** ENS addr record: the wallet that gets paid. */

@@ -77,6 +77,14 @@ class Settings:
     pubchem_timeout_seconds: float = 8.0
     pubchem_max_mass_peaks: int = 10
     pubchem_budget_seconds: float = 30.0
+    # explain-tx: JSON-RPC per chain (ETHEREUM_RPC_URL, BASE_RPC_URL, SEPOLIA_RPC_URL,
+    # BASE_SEPOLIA_RPC_URL; public endpoints when unset), a public signature lookup for
+    # selectors the local table does not know, ENS primary names and an AI summary on top.
+    tx_rpc_urls: dict[str, str] = field(default_factory=dict)
+    tx_rpc_timeout_seconds: float = 10.0
+    tx_signature_lookup: bool = True
+    tx_ens_names: bool = True
+    tx_ai_summary: bool = True
 
     @property
     def chain_id(self) -> int:
@@ -161,4 +169,14 @@ def get_settings() -> Settings:
         reasoning_model=os.getenv("NEBIUS_MODEL", "").strip(),
         internal_api_secret=os.getenv("INVOKA_INTERNAL_API_SECRET", ""),
         pubchem_lookups=os.getenv("PUBCHEM_LOOKUPS", "1").strip() != "0",
+        tx_rpc_urls={
+            key: url.strip()
+            for key, env in (("ethereum", "ETHEREUM_RPC_URL"), ("base", "BASE_RPC_URL"),
+                             ("sepolia", "SEPOLIA_RPC_URL"), ("base-sepolia", "BASE_SEPOLIA_RPC_URL"))
+            if (url := os.getenv(env, "")).strip()
+        },
+        tx_rpc_timeout_seconds=float(os.getenv("TX_RPC_TIMEOUT_SECONDS", "10")),
+        tx_signature_lookup=os.getenv("TX_SIGNATURE_LOOKUP", "1").strip() != "0",
+        tx_ens_names=os.getenv("TX_ENS_NAMES", "1").strip() != "0",
+        tx_ai_summary=os.getenv("TX_AI_SUMMARY", "1").strip() != "0",
     )

@@ -1,5 +1,5 @@
 /**
- * The kinds of analysis Invoka offers, grouped by family (Lab, Forecast).
+ * The kinds of analysis Invoka offers, grouped by family (Lab, Onchain, Forecast).
  * A service belongs to a category by its ENS label (for example gcms-profile → Lab · GC-MS).
  * To add a category: add it here; when its first service is published, give it a `match`.
  */
@@ -7,7 +7,7 @@ export type CategoryStatus = "live" | "soon";
 
 export interface Category {
   id: string;
-  group: "Lab" | "Forecast";
+  group: "Lab" | "Onchain" | "Forecast";
   name: string;
   /** One line, shown on cards. */
   summary: string;
@@ -40,6 +40,19 @@ export const CATEGORIES: Category[] = [
     ],
     status: "live",
     match: (label) => label.startsWith("ld50-") || label.startsWith("lc50-"),
+  },
+  {
+    id: "onchain-tx",
+    group: "Onchain",
+    name: "Transactions",
+    summary: "Paste a transaction hash and get a plain-English explanation: who paid whom, what was called, what it cost.",
+    outputs: [
+      "One-line headline of what happened",
+      "Decoded call, token transfers and ENS names",
+      "Status, fee and explorer link, plus a short AI summary",
+    ],
+    status: "live",
+    match: (label) => label.startsWith("explain-tx"),
   },
   {
     id: "forecast",
