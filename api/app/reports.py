@@ -70,6 +70,28 @@ def build_report(
     }
 
 
+def runs_are_private(settings: Settings) -> bool:
+    """A hosted API, or one with the web app's secret, serves many people: runs are private.
+
+    A local API with no secret serves the one person running it.
+    """
+    return settings.hosted_demo or bool(settings.internal_api_secret)
+
+
+def public_report(report: dict[str, Any]) -> dict[str, Any]:
+    """What anyone may read about a paid run: the track record, not the content.
+
+    Keeps the service, code hash, input and result hashes, payment and time. Drops who asked
+    (``user``), what they asked (``params``), file names and the summary: those are read only
+    by the signed-in web app, which checks the owner.
+    """
+    keep = ("id", "service", "label", "created_at", "code_sha256", "payment", "result_sha256")
+    view = {k: report.get(k) for k in keep}
+    view["inputs"] = [{"sha256": i.get("sha256"), "bytes": i.get("bytes")} for i in report.get("inputs") or []]
+    view["private"] = True
+    return view
+
+
 async def save_report(
     *,
     settings: Settings,

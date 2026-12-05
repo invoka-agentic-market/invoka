@@ -25,7 +25,7 @@ from app.demo import demo_reports, read_demo, run_demo
 from app.mcp_server import mcp
 from app.payments import HEADER_REQUIRED, HEADER_RESPONSE, PaymentRequired, encode_header, settlement_header
 from app.private_analysis import InvalidSample, run_private_sample
-from app.reports import list_reports, load_report, load_result, stats
+from app.reports import list_reports, load_report, load_result, public_report, runs_are_private, stats
 from app.runner import charge, execute, execute_from_uploads, execute_from_urls, execute_input, safe_filename, temp_path
 from app.services import Service, available_services, ens_records, manifest, payment_info, validate_file_count
 
@@ -185,13 +185,16 @@ async def a2a_endpoint(
 
 
 @app.get("/services/{label}/reports")
-async def service_reports(label: str, limit: int = 50) -> dict[str, Any]:
+async def service_reports(label: str, request: Request, limit: int = 50) -> dict[str, Any]:
     service = _service(label)
     settings = get_settings()
     if settings.demo_only:
         return await demo_reports(settings)
     all_reports = await list_reports(settings, label=service.label, limit=None)
-    return {"stats": stats(all_reports), "reports": all_reports[: max(1, min(limit, 200))]}
+    shown = all_reports[: max(1, min(limit, 200))]
+    if not _full_access(settings, request):
+        shown = [public_report(r) for r in shown]
+    return {"stats": stats(all_reports), "reports": shown}
 
 
 @app.post("/services/{label}/run-demo")
@@ -310,12 +313,30 @@ async def run_input(
 
 
 @app.get("/users/{address}/reports")
-async def user_reports(address: str, limit: int = 100) -> dict[str, Any]:
+async def user_reports(address: str, request: Request, limit: int = 100) -> dict[str, Any]:
     """Every run done for a signed-in user (the web app shows them as "My analyses")."""
     if not (address.startswith("0x") and len(address) == 42):
         raise HTTPException(status_code=400, detail="Not an address.")
+    if not _full_access(get_settings(), request):
+        raise HTTPException(status_code=403, detail=PRIVATE_DETAIL)
     found = await list_reports(get_settings(), user=address, limit=max(1, min(limit, 500)))
     return {"user": address.lower(), "reports": found}
+
+
+PRIVATE_DETAIL = "Runs are private to their owner: sign in on the web app to read yours."
+
+
+def _full_access(settings, request: Request) -> bool:
+    """May this caller read a run's content (owner, question, summary, result)?
+
+    A local API with no internal secret serves one person, so yes. Otherwise only the web
+    app's server, which sends the shared secret and checks the signed-in owner itself.
+    """
+    if not runs_are_private(settings):
+        return True
+    secret = settings.internal_api_secret
+    supplied = request.headers.get("x-invoka-internal-token", "")
+    return bool(secret) and hmac.compare_digest(secret.encode(), supplied.encode())
 
 
 async def _find_report(settings, report_id: str) -> dict[str, Any] | None:
@@ -327,17 +348,22 @@ async def _find_report(settings, report_id: str) -> dict[str, Any] | None:
 
 
 @app.get("/reports/{report_id}")
-async def report(report_id: str) -> dict[str, Any]:
-    found = await _find_report(get_settings(), report_id)
-    if found is None:
+async def report(report_id: str, request: Request) -> dict[str, Any]:
+    settings = get_settings()
+    if not settings.demo_only and (found := await load_report(settings, report_id)):
+        return found if _full_access(settings, request) else public_report(found)
+    bundle = await read_demo(settings, report_id)
+    if bundle is None:
         raise HTTPException(status_code=404, detail="Report not found.")
-    return found
+    return bundle["report"]
 
 
 @app.get("/reports/{report_id}/result")
-async def report_result(report_id: str) -> Response:
+async def report_result(report_id: str, request: Request) -> Response:
     settings = get_settings()
     if not settings.demo_only and (body := await load_result(settings, report_id)) is not None:
+        if not _full_access(settings, request):
+            raise HTTPException(status_code=403, detail=PRIVATE_DETAIL)
         return Response(content=body, media_type="application/json")
     bundle = await read_demo(settings, report_id)
     if bundle is None:
@@ -359,8 +385,11 @@ async def ai_models() -> dict[str, Any]:
 
 
 @app.get("/reports/{report_id}/ai-report")
-async def get_ai_report(report_id: str, mode: str | None = None) -> dict[str, Any]:
-    found = await read_ai_report(get_settings(), report_id, _mode(mode))
+async def get_ai_report(report_id: str, request: Request, mode: str | None = None) -> dict[str, Any]:
+    settings = get_settings()
+    if not _full_access(settings, request) and await read_demo(settings, report_id) is None:
+        raise HTTPException(status_code=403, detail=PRIVATE_DETAIL)
+    found = await read_ai_report(settings, report_id, _mode(mode))
     if found is None:
         raise HTTPException(status_code=404, detail="No AI report for this run yet.")
     return found

@@ -9,7 +9,7 @@ from mcp.server.mcpserver import MCPServer
 from app.ai_report import AIReportError, read_ai_report, write_ai_report
 from app.config import Settings, get_settings
 from app.demo import demo_reports, read_demo, run_demo as run_sample
-from app.reports import list_reports, load_report
+from app.reports import list_reports, load_report, public_report, runs_are_private
 from app.runner import execute_from_urls, execute_input
 from app.payments import PaymentRequired
 from app.services import Service, available_services, ens_name, manifest, payment_info
@@ -115,7 +115,8 @@ async def get_reports(service: str, limit: int = 10) -> list[dict[str, Any]]:
     label = _service(service, settings).label
     if settings.demo_only:
         return (await demo_reports(settings))["reports"]
-    return await list_reports(settings, label=label, limit=max(1, min(limit, 50)))
+    found = await list_reports(settings, label=label, limit=max(1, min(limit, 50)))
+    return [public_report(r) for r in found] if runs_are_private(settings) else found
 
 
 @mcp.tool()
@@ -125,6 +126,8 @@ async def ai_report(report_id: str, mode: str = "standard") -> dict[str, Any]:
     mode: "standard" (fast model) or "deep" (reasoning model, slower, when configured).
     """
     settings = get_settings()
+    if runs_are_private(settings) and await read_demo(settings, report_id) is None:
+        raise ValueError("Runs are private to their owner: read yours in the signed-in web app.")
     if settings.demo_only or settings.hosted_demo:
         existing = await read_ai_report(settings, report_id, mode)
         if existing is None:
@@ -148,6 +151,8 @@ async def get_report(report_id: str) -> dict[str, Any]:
         report = bundle["report"] if bundle else None
     else:
         report = await load_report(settings, report_id)
+        if report is not None and runs_are_private(settings):
+            report = public_report(report)
     if report is None:
         raise ValueError(f"Report '{report_id}' not found.")
     return report

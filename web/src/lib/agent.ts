@@ -6,8 +6,9 @@
  * Uses any OpenAI-compatible chat API with tool calling (AI_API_URL, AI_API_KEY,
  * AI_MODEL), the same settings as the API's AI reports.
  */
-import { apiUrl, demoOnly, listServices, parentName, type ServiceEntry } from "@/lib/ens";
+import { demoOnly, listServices, parentName, type ServiceEntry } from "@/lib/ens";
 import type { PrivateReport } from "@/lib/private-analyses";
+import { apiGet, ownedReport } from "@/lib/run-reports";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -19,6 +20,8 @@ export interface AgentContext {
   selected: string | null;
   reportId: string | null;
   signedIn: boolean;
+  /** The signed-in wallet: read_results only reads its own runs. */
+  wallet?: string;
   privateReport?: PrivateReport;
 }
 
@@ -219,14 +222,11 @@ function catalog(services: ServiceEntry[]) {
   }));
 }
 
-async function readResults(reportId: string): Promise<unknown> {
-  const get = async (path: string) => {
-    const res = await fetch(`${apiUrl}${path}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    return res.ok ? res.json() : null;
-  };
-  const report = (await get(`/reports/${reportId}`)) as Record<string, unknown> | null;
+async function readResults(reportId: string, wallet: string): Promise<unknown> {
+  const report = await ownedReport(reportId, wallet);
   if (!report) return { error: "Report not found." };
-  const ai = (await get(`/reports/${reportId}/ai-report`)) as { markdown?: string } | null;
+  const aiRes = await apiGet(`/reports/${reportId}/ai-report`);
+  const ai = (aiRes.ok ? await aiRes.json() : null) as { markdown?: string } | null;
   return {
     service: report.service,
     question: (report.params as Record<string, unknown> | undefined)?.goal ?? null,
@@ -329,11 +329,11 @@ export async function runAgent(history: ChatMessage[], ctx: AgentContext, mode: 
             steps.push({ tool: "read_results", summary: "Read the selected private report’s peak summary" });
             break;
           }
-          if (!ctx.reportId) {
+          if (!ctx.reportId || !ctx.wallet) {
             result = { error: "No finished run yet." };
             break;
           }
-          result = await readResults(ctx.reportId);
+          result = await readResults(ctx.reportId, ctx.wallet);
           steps.push({ tool: "read_results", summary: `Read the results of run ${ctx.reportId}` });
           break;
         }

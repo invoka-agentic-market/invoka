@@ -67,7 +67,7 @@ function resultText(result: unknown): { markdown: string | null; json: string } 
 }
 
 /** One third-party service: what ENS says about it, and a box to call it through the buyer agent. */
-export function MarketServiceCard({ s, signedIn }: { s: MarketServiceView; signedIn: boolean }) {
+export function MarketServiceCard({ s, signedIn, onPaid }: { s: MarketServiceView; signedIn: boolean; onPaid?: () => void }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [run, setRun] = useState<RunResult | null>(null);
@@ -89,7 +89,9 @@ export function MarketServiceCard({ s, signedIn }: { s: MarketServiceView; signe
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ input: value }),
       });
-      setRun((await res.json()) as RunResult);
+      const data = (await res.json()) as RunResult;
+      setRun(data);
+      if (res.ok) onPaid?.();
     } catch (err) {
       setRun({ error: friendlyError(err) });
     } finally {
@@ -165,7 +167,7 @@ export function MarketServiceCard({ s, signedIn }: { s: MarketServiceView; signe
 }
 
 /** The third-party part of the catalog, for the app page. Renders nothing when nobody has listed yet. */
-export function MarketServices({ signedIn }: { signedIn: boolean }) {
+export function MarketServices({ signedIn, onPaid }: { signedIn: boolean; onPaid?: () => void }) {
   const { data, loading, reload } = useMarket();
   if (!data || (!data.services.length && !data.listing?.enabled)) return null;
   return (
@@ -189,7 +191,7 @@ export function MarketServices({ signedIn }: { signedIn: boolean }) {
         <p className="text-sm text-gray-400">No third-party services yet.</p>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {data.services.map((s) => <MarketServiceCard key={s.name} s={s} signedIn={signedIn} />)}
+          {data.services.map((s) => <MarketServiceCard key={s.name} s={s} signedIn={signedIn} onPaid={onPaid} />)}
         </div>
       )}
     </Card>

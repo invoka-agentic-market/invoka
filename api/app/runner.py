@@ -198,7 +198,16 @@ def upload_owner(settings: Settings, pathname: str) -> str | None:
         rf"invoka-uploads/{re.escape(settings.demo_storage_prefix)}/(0x[0-9a-f]{{40}})/[0-9a-f]{{32}}/([^/]{{1,180}})",
         pathname,
     )
-    return m.group(1) if m and m.group(2).lower().endswith((".mzml", ".mzml.gz")) else None
+    return m.group(1) if m and m.group(2).lower().endswith(MZML_SUFFIXES + TABLE_SUFFIXES) else None
+
+
+MZML_SUFFIXES = (".mzml", ".mzml.gz")
+TABLE_SUFFIXES = (".csv", ".tsv", ".txt", ".tab", ".xlsx", ".xlsm")
+
+
+def upload_suffixes(service: Service) -> tuple[str, ...]:
+    """The file name endings a service reads from an upload."""
+    return TABLE_SUFFIXES if service.input_type == "table" else MZML_SUFFIXES
 
 
 async def _download_upload(pathname: str, path: Path, max_bytes: int) -> None:
@@ -236,14 +245,16 @@ async def execute_from_uploads(
         raise ValueError("Uploads to Blob storage are only used by the hosted app.")
     owner = (user or "").lower()
     if not owner or any(upload_owner(settings, u) != owner for u in uploads):
-        raise ValueError("Each upload must be an .mzML file uploaded by the signed-in user.")
+        raise ValueError("Each upload must be a file uploaded by the signed-in user.")
+    if any(not u.lower().endswith(upload_suffixes(service)) for u in uploads):
+        raise ValueError(f"{service.label} reads {service.input_format} files.")
     validate_file_count(service, len(uploads))
     pending = await charge(service, settings, payment_header, resource_url)
     paths: list[Path] = []
     names: list[str] = []
     try:
         for upload in uploads:
-            name = safe_filename(upload.rsplit("/", 1)[-1], "sample.mzML")
+            name = safe_filename(upload.rsplit("/", 1)[-1], "sample")
             path = temp_path(name)
             paths.append(path)
             names.append(name)

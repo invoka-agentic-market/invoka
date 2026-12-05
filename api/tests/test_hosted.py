@@ -12,6 +12,8 @@ from vercel import blob
 
 from tests.test_payments import ENV, PAYER, TX, signed_payload
 
+SECRET = "s" * 40
+
 USER = "0x" + "ab" * 20
 OTHER = "0x" + "cd" * 20
 
@@ -64,7 +66,8 @@ class HostedTests(unittest.TestCase):
     def setUp(self) -> None:
         self.store = FakeBlob()
         self.env = mock.patch.dict(os.environ, {**ENV, "VERCEL": "1", "VERCEL_ENV": "preview",
-                                                "PUBLIC_URL": "https://invoka.test", "INVOKA_DEMO_ONLY": ""})
+                                                "PUBLIC_URL": "https://invoka.test", "INVOKA_DEMO_ONLY": "",
+                                                "INVOKA_INTERNAL_API_SECRET": SECRET})
         self.env.start()
         self.patches = self.store.patches()
         for p in self.patches:
@@ -124,12 +127,41 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(report["user"], USER)
         self.assertIn(f"invoka-data/preview/reports/{report['id']}.json", self.store.data)
         # Readable after the function instance is gone: everything is in Blob.
-        self.assertEqual(self.client.get(f"/reports/{report['id']}").json()["id"], report["id"])
-        self.assertEqual(self.client.get(f"/reports/{report['id']}/result").status_code, 200)
-        mine = self.client.get(f"/users/{USER}/reports").json()["reports"]
+        # The web app (with the shared secret) reads the whole run.
+        web = {"x-invoka-internal-token": SECRET}
+        full = self.client.get(f"/reports/{report['id']}", headers=web).json()
+        self.assertEqual((full["id"], full["user"]), (report["id"], USER))
+        self.assertIn("summary", full)
+        self.assertEqual(self.client.get(f"/reports/{report['id']}/result", headers=web).status_code, 200)
+        mine = self.client.get(f"/users/{USER}/reports", headers=web).json()["reports"]
         self.assertEqual([r["id"] for r in mine], [report["id"]])
+        # Anyone else sees the track record (hashes, payment) but not who asked or what came out.
+        for headers in ({}, {"x-invoka-internal-token": "wrong"}):
+            public = self.client.get(f"/reports/{report['id']}", headers=headers).json()
+            self.assertEqual(public["result_sha256"], report["result_sha256"])
+            self.assertEqual(public["payment"]["tx"], TX)
+            for hidden in ("user", "summary", "params", "result_url"):
+                self.assertNotIn(hidden, public)
+            self.assertNotIn("name", public["inputs"][0])
+            self.assertEqual(self.client.get(f"/reports/{report['id']}/result", headers=headers).status_code, 403)
+            self.assertEqual(self.client.get(f"/reports/{report['id']}/ai-report", headers=headers).status_code, 403)
+            self.assertEqual(self.client.get(f"/users/{USER}/reports", headers=headers).status_code, 403)
         track = self.client.get("/services/gcms-profile/reports").json()
         self.assertEqual(track["stats"]["runs"], 1)
+        self.assertNotIn("user", track["reports"][0])
+        self.assertNotIn("summary", track["reports"][0])
+
+    def test_table_upload_for_ld50_fit(self) -> None:
+        table = f"invoka-uploads/preview/{USER}/{'3' * 32}/doses.csv"
+        self.store.data[table] = b"dose_mg_kg,dead,total\n0,0,10\n10,2,10\n20,5,10\n40,8,10\n80,10,10\n"
+        body = {"uploads": [table], "user": USER}
+        probe = self.client.post("/services/ld50-fit/run-from-urls", json=body)
+        self.assertEqual(probe.status_code, 402, probe.text)
+        # A table is not an mzML run, and an mzML run is not a table.
+        wrong = self.client.post("/services/gcms-profile/run-from-urls", json=body)
+        self.assertEqual(wrong.status_code, 422, wrong.text)
+        body["uploads"] = [self.upload]
+        self.assertEqual(self.client.post("/services/ld50-fit/run-from-urls", json=body).status_code, 422)
 
     def test_only_own_uploads(self) -> None:
         theirs = f"invoka-uploads/preview/{OTHER}/{'2' * 32}/x.mzML"

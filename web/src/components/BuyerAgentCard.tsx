@@ -98,9 +98,12 @@ export function BuyerAgentCard({
 
   // The paying agent depends on who is signed in.
   useEffect(() => {
-    void loadMe();
     void onChange();
-  }, [signedIn, loadMe, onChange]);
+  }, [signedIn, onChange]);
+  // The page reloads `info` after each run: read the personal agent's balances again too.
+  useEffect(() => {
+    void loadMe();
+  }, [info, loadMe]);
 
   const own = me?.agent ?? null;
   const personal = Boolean(me?.enabled && me.available);

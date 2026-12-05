@@ -494,13 +494,24 @@ Two ways, both in [docs/agents.md](agents.md):
 | GET · POST | `/services/{label}/.well-known/agent-card.json` · `/services/{label}/a2a` | A2A Agent Card and JSON-RPC endpoint |
 | POST | `/services/{label}/run-from-urls` | Run with `{"file_urls": [...], "goal": "...", "user": "0x…"}` → report (add `"include_result": true` for the full result). x402 when paid |
 | GET | `/services/{label}/quote` | Price and the x402 requirements (`payment` is null when free) |
-| GET | `/users/{address}/reports` | Every run done for a signed-in user |
-| GET | `/services/{label}/reports` | Track record: run count and recent reports |
-| GET | `/reports/{id}` · `/reports/{id}/result` | One report and its full result |
-| POST · GET | `/reports/{id}/ai-report` | Write (once) or read the AI report of a run |
+| GET | `/users/{address}/reports` | Every run done for a signed-in user (private, see below) |
+| GET | `/services/{label}/reports` | Track record: run count and recent reports (public view) |
+| GET | `/reports/{id}` · `/reports/{id}/result` | One report (public view unless private access) and its full result (private) |
+| POST · GET | `/reports/{id}/ai-report` | Write (once) or read the AI report of a run (private) |
 | GET | `/ens/records` | The records to publish on ENS |
 | POST | `/mcp` | MCP (streamable HTTP) |
 | GET | `/healthcheck` | Health |
+
+**Who can read a run.** A hosted API, or one with `INVOKA_INTERNAL_API_SECRET` set, serves many
+people, so a run's content is private: who asked (`user`), the question, file names, summary, full
+result and AI report. Anyone gets the public view: service, time, code hash, input and result hashes,
+and the payment (already public on chain), marked `"private": true`. The full report, the result,
+the AI report and `/users/{address}/reports` need the `x-invoka-internal-token` header with that
+secret; only the web app's server sends it, after checking that the signed-in wallet owns the run
+(its `user`, or else the payer). The MCP tools `get_report` and `get_reports` return the public
+view there too. A caller that pays directly gets the full report and result in the paid reply. A
+local API with no secret serves the one person running it and returns everything. The bundled
+sample is public everywhere.
 
 Paid runs follow **x402 v2**. Without a `PAYMENT-SIGNATURE` header the reply is **HTTP 402** with a `PAYMENT-REQUIRED`
 header (base64 JSON: `x402Version`, `resource`, `accepts: [{scheme: "exact", network: "eip155:84532", amount, asset, payTo, extra}]`);

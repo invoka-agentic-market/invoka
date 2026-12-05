@@ -6,7 +6,7 @@ The Python dependencies Vercel installs are the `dependencies` in `api/pyproject
 
 ## Paid mode and demo mode
 
-- **Paid mode (default).** Every service on ENS can be run and is paid with x402 by the buyer agent: the house agent `concierge.invoka.eth` (`AGENT_PRIVATE_KEY`), or the user's own agent with `USER_AGENTS=1`. The agent runs its four checks against ENS before it signs (see [reference.md](reference.md#how-it-works)), so the live site must run the code whose hash is on ENS.
+- **Paid mode (default).** Every service on ENS can be run and is paid with x402 by the buyer agent: the house agent `concierge.invoka.eth` (`AGENT_PRIVATE_KEY`), or the user's own agent with `USER_AGENTS=1`. The agent runs its four checks against ENS before it signs (see [reference.md](reference.md#how-it-works)), so the live site must run the code whose hash is on ENS. A paid run reads the signed-in user's uploads from private Blob storage: `.mzML`/`.mzML.gz` up to 100 MB for the GC-MS services, CSV, TSV or Excel (`.xlsx`) up to 10 MB for `ld50-fit`. Only the run's owner can read its content; anyone can read its hashes and payment ([reference.md](reference.md#api)).
 - **Demo mode (`INVOKA_DEMO_ONLY=1`, opt-in, also on Vercel).** Only the bundled synthetic mzML sample runs, free: `POST /services/gcms-profile/run-demo` and the MCP tool `run_demo`. `run`, `run-from-urls` and `run-input` answer 403. The report includes the input hash, analysis code hash, result hash and two integrated peaks near 1.5 and 3.5 minutes. Repeat requests for the same fixture, service, code and parameters reuse the stored report.
 
 ## Private uploads
@@ -39,7 +39,7 @@ Limits: one .mzML or .mzML.gz file up to 24 MiB (96 MiB when expanded), five upl
 | `AI_API_URL`, `AI_API_KEY`, `AI_MODEL` | Configure a supported OpenAI-compatible provider for chat and AI reports. Keep the API key in Vercel secrets |
 | `NEBIUS_API_URL`, `NEBIUS_API_KEY`, `NEBIUS_MODEL` | Optional Deep reasoning mode for the signed-in chat. Use a tool-capable model from Nebius Token Factory and keep the key server-side |
 | `RPC_URL` | Shared Ethereum Sepolia endpoint for ENS reads and wallet verification. Base Sepolia continues to use its own setting |
-| `SESSION_SECRET`, `INVOKA_INTERNAL_API_SECRET` | Server-side secrets. The first signs wallet sessions. The second authenticates AI-report requests from Next.js to FastAPI |
+| `SESSION_SECRET`, `INVOKA_INTERNAL_API_SECRET` | Server-side secrets. The first signs wallet sessions. The second authenticates Next.js to FastAPI: AI-report requests, and reading a paid run's content (owner, question, summary, result), which the API otherwise keeps private |
 | `BASE_SEPOLIA_RPC_URL` | Optional server RPC for live Uniswap quotes and ParticleCS evidence. Public fallbacks are built in |
 | `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX`, `BLOXCHAIN_SELF_APPROVAL_TX`, `BLOXCHAIN_APPROVAL_TX` | Optional public Base Sepolia addresses and transaction hashes from `web/deployments/bloxchain-base-sepolia.json`. The last two are optional and add the agent's rejected self-approval and the owner's approval and payout to the card |
 | `BLOXCHAIN_BROADCASTER_KEY` | Sensitive, server-only. The governed account's broadcaster test key, from the git-ignored `web/.env.bloxchain`. `/approvals` uses it to relay the approvals and cancels the owner signs in the browser. It can only relay what the owner signed. Without it the page is read-only |
@@ -74,6 +74,7 @@ For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=invo
 6. Sign in with a Sepolia wallet and run one paid service from `/app`: the run steps show found on ENS → HTTP 402 → the four checks → signed → settled (Basescan link). Try the chat in Standard and, if configured, Deep reasoning.
 7. With `USER_AGENTS=1`, create, fund and withdraw an agent with a fresh wallet. With `SELLER_LISTING=1`, list the example seller from a second wallet and pay it from another ([market.md](market.md)).
 8. Upload a private mzML file; confirm reload, reopen and download work and that another wallet gets 404 for it.
+   For a paid run, `curl <deployment>/reports/<id>` must show no `user` or `summary`, and `/reports/<id>/result` must answer 403.
 9. Verify `/transparency` and `/api/transparency`: the Uniswap quote has a live block and pool, and ENS and ParticleCS states match [sponsor-demo.md](sponsor-demo.md).
 
 ## ENS handoff

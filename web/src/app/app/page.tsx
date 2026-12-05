@@ -383,6 +383,8 @@ export default function HomePage() {
       void loadServices();
       if (!demoOnly) {
         void loadAgent();
+        // An RPC node can answer from a block before the settlement: read the balance again.
+        setTimeout(() => void loadAgent(), 5000);
         void loadHistory();
         void writeAiReport((data.report as Report).id);
       }
@@ -875,7 +877,15 @@ export default function HomePage() {
                 </div>
               </details>}
             </Card>)}
-            {!demoOnly && <MarketServices signedIn={signedIn} />}
+            {!demoOnly && (
+              <MarketServices
+                signedIn={signedIn}
+                onPaid={() => {
+                  void loadAgent();
+                  setTimeout(() => void loadAgent(), 5000);
+                }}
+              />
+            )}
           </div>
 
           {/* Right: order summary */}

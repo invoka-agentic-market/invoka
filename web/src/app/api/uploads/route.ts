@@ -7,12 +7,15 @@ import { getSessionAddress } from "@/lib/session";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Largest .mzML file a signed-in user may upload for a run. */
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+/** Largest file a signed-in user may upload for a run: .mzML runs, or a dose-response table. */
+const MAX_MZML_BYTES = 100 * 1024 * 1024;
+const MAX_TABLE_BYTES = 10 * 1024 * 1024;
+const MZML = /\.mzml(\.gz)?$/i;
+const TABLE = /\.(csv|tsv|txt|tab|xlsx|xlsm)$/i;
 const ENVIRONMENT = process.env.VERCEL_ENV === "production" ? "production" : "preview";
 
 /**
- * Hosted app: lets the signed-in user's browser upload an .mzML file straight to
+ * Hosted app: lets the signed-in user's browser upload an .mzML file or a table straight to
  * private Blob storage (Vercel caps request bodies at ~4.5 MB). Each permission is
  * for one pathname inside the user's own folder, for ten minutes, put-only.
  * The API later checks that a run only reads the uploads of the user it runs for.
@@ -28,21 +31,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       body,
       request,
       getSignedToken: async (pathname) => {
-        if (!folder.test(pathname) || !/\.mzml(\.gz)?$/i.test(pathname)) {
-          throw new Error("You can only upload .mzML or .mzML.gz files to your own folder.");
+        if (!folder.test(pathname) || !(MZML.test(pathname) || TABLE.test(pathname))) {
+          throw new Error("You can only upload .mzML, .mzML.gz, CSV, TSV or Excel (.xlsx) files to your own folder.");
         }
+        const maxBytes = TABLE.test(pathname) ? MAX_TABLE_BYTES : MAX_MZML_BYTES;
         const validUntil = Date.now() + 10 * 60 * 1000;
         const token = await issueSignedToken({
           pathname,
           operations: ["put"],
           validUntil,
-          maximumSizeInBytes: MAX_UPLOAD_BYTES,
+          maximumSizeInBytes: maxBytes,
         });
         return {
           token,
           urlOptions: {
             validUntil,
-            maximumSizeInBytes: MAX_UPLOAD_BYTES,
+            maximumSizeInBytes: maxBytes,
             allowOverwrite: false,
             addRandomSuffix: false,
             ttlDays: 7,

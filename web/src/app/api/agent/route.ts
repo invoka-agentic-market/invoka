@@ -44,6 +44,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     selected: typeof ctx.selected === "string" ? ctx.selected.slice(0, 200) : null,
     reportId: reportId && /^[0-9a-f]{16}$/.test(reportId) ? reportId : null,
     signedIn: true,
+    wallet: address,
   };
   try {
     if (reportId && isAnalysisId(reportId)) {

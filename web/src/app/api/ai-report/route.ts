@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiUrl, demoOnly } from "@/lib/ens";
 import { getSessionAddress } from "@/lib/session";
+import { ownedReport } from "@/lib/run-reports";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Ask the API to write (or return) the AI report of a run, with the chosen model. Signed-in users only. */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  if (!getSessionAddress(request)) {
+  const wallet = getSessionAddress(request);
+  if (!wallet) {
     return NextResponse.json({ error: "Sign in with your wallet first." }, { status: 401 });
   }
   const id = request.nextUrl.searchParams.get("id") ?? "";
@@ -19,6 +21,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Choose Standard or Deep reasoning." }, { status: 400 });
   }
   try {
+    // Only the run's owner may have its AI report written (and read the answer).
+    if (!(await ownedReport(id, wallet))) {
+      return NextResponse.json({ error: "Not your analysis." }, { status: 403 });
+    }
     const token = process.env.INVOKA_INTERNAL_API_SECRET;
     if (demoOnly && !token) {
       return NextResponse.json({ error: "Hosted AI reports are not configured." }, { status: 503 });

@@ -107,7 +107,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     } else {
       const uploads = Array.isArray(input?.uploads) ? input.uploads.filter((u): u is string => typeof u === "string") : [];
       if (!uploads.length || uploads.length > 10 || uploads.some((u) => !u.startsWith("invoka-uploads/") || !u.includes(`/${user}/`))) {
-        return NextResponse.json({ error: "Upload your .mzML files first.", steps }, { status: 400 });
+        return NextResponse.json({ error: "Upload your files first.", steps }, { status: 400 });
       }
       const url = serviceEndpoint(service.manifest?.endpoints?.run_from_urls, `/services/${service.label}/run-from-urls`);
       if (!url) return NextResponse.json({ error: `${service.name} cannot read uploaded files.`, steps }, { status: 404 });
