@@ -242,6 +242,38 @@
       "url": "https://sepolia.etherscan.io/tx/0x35d1caedd20fc78e3be4c39b63948a13c8b2625e27575726a435d13663fc2725",
       "block": "12274275",
       "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:16:25.918Z",
+      "step": "publish-records: resolver multicall, 17 records",
+      "hash": "0x1b42682db041cb34d8b27a70995e44910703f044a70d7efa20392d5b657aacbd",
+      "url": "https://sepolia.etherscan.io/tx/0x1b42682db041cb34d8b27a70995e44910703f044a70d7efa20392d5b657aacbd",
+      "block": "12274289",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:16:53.052Z",
+      "step": "ENSv2 subnames under invoka.eth: register explain-tx.invoka.eth: owner 0x3bcb88c92F45035b401F592534f766E7aEdD3535, resolver 0x4B568140aA27D223065e61163f4127F73c9D1Fdf (unchanged), expires with the parent",
+      "hash": "0xed29f2085ad7773f94affaf5340edc280021c081c54d5fe8c2a1859eb10d593b",
+      "url": "https://sepolia.etherscan.io/tx/0xed29f2085ad7773f94affaf5340edc280021c081c54d5fe8c2a1859eb10d593b",
+      "block": "12274291",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:17:51.059Z",
+      "step": "ERC-8004 identities in 0x8004A818BFB912233c491871b3d84c89A494BD9e: register explain-tx.invoka.eth as agent #11680 (1109-byte data: URI)",
+      "hash": "0xacba730394e24ec5a2210194a900939fcc244f040c29bf08c80758dc68f1b004",
+      "url": "https://sepolia.etherscan.io/tx/0xacba730394e24ec5a2210194a900939fcc244f040c29bf08c80758dc68f1b004",
+      "block": "12274294",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:18:41.606Z",
+      "step": "ENSIP-25 / ENSIP-31 records on 0x4B568140aA27D223065e61163f4127F73c9D1Fdf: resolver multicall: 3 new records (ENSIP-25 links, ENSIP-31 payment preference, Base Sepolia address)",
+      "hash": "0x8237283a30145cfd49a9e1aeffc01569471be92bbbc89d3810ab71d4706117a4",
+      "url": "https://sepolia.etherscan.io/tx/0x8237283a30145cfd49a9e1aeffc01569471be92bbbc89d3810ab71d4706117a4",
+      "block": "12274296",
+      "status": "success"
     }
   ],
   "erc8004": {
@@ -251,7 +283,8 @@
       "gcms-identify.invoka.eth": 11578,
       "gcms-compare.invoka.eth": 11579,
       "concierge.invoka.eth": 11580,
-      "ld50-fit.invoka.eth": 11675
+      "ld50-fit.invoka.eth": 11675,
+      "explain-tx.invoka.eth": 11680
     }
   },
   "subregistry": "0xBb4a72aae6E70C63bd5c273dA1A938e48d2b23ce",
