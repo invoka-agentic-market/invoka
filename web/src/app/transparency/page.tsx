@@ -4,6 +4,7 @@ import { getSponsorPlan } from "@/lib/sponsor-plan";
 export const dynamic = "force-dynamic";
 
 const explorer = "https://sepolia.basescan.org";
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const decisions = {
   "await-ens": "Waiting for the published ENS records",
   "await-quote": "Waiting for a live funding quote",
@@ -18,17 +19,22 @@ const particleStatus = {
 };
 
 export default async function Transparency() {
-  const { service, quote, uniswap, particle, decision } = await getSponsorPlan();
+  const { ens, quote, uniswap, particle, decision } = await getSponsorPlan();
+  const onEns = ens.services.filter((s) => s.onEns);
+  const matching = onEns.filter((s) => s.codeMatches);
+  const ensOk = onEns.length > 0 && matching.length === onEns.length;
   const swap = uniswap.swap;
   const lifecycle = Boolean(particle?.approval && particle.request?.status === "COMPLETED");
   const glance: { id: string; name: string; ok: boolean; text: string }[] = [
     {
       id: "ens",
       name: "ENS",
-      ok: service?.source === "ens" && Boolean(service.codeMatches),
-      text: service?.source === "ens" && service.codeMatches
-        ? "The service is found by its ENS name, and its records match this deployment."
-        : "The live ENS records do not match this deployment yet.",
+      ok: ensOk,
+      text: onEns.length === 0
+        ? "No services found on ENS right now."
+        : ensOk
+          ? `All ${onEns.length} services are found by their ENS names, and their code records match this deployment.`
+          : `${onEns.length} services are found by their ENS names; ${matching.length} of ${onEns.length} code records match this deployment.`,
     },
     {
       id: "uniswap",
@@ -80,16 +86,101 @@ export default async function Transparency() {
         <div className="text-xs font-semibold uppercase tracking-wide text-blue-300">Purchase check</div>
         <p className="mt-1 text-lg font-semibold">{decisions[decision]}</p>
       </section>
-      <div className="grid gap-4 md:grid-cols-3">
-        <section id="ens" className="scroll-mt-6 space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
-          <h2 className="font-semibold">ENS · Service discovery</h2>
-          <p className="break-all font-mono text-sm text-blue-200">{service?.name ?? "Service unavailable"}</p>
-          <p className="text-sm text-gray-300">
-            {service?.source === "ens" && service.codeMatches
-              ? "The published ENS records and analysis code hash match."
-              : "Waiting for the live ENS records to match this deployment."}
+      <section id="ens" className="scroll-mt-6 space-y-4 rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-semibold">ENS · Services and agents</h2>
+          <span className="text-xs text-gray-400">
+            Read live from {ens.chain ?? "Ethereum Sepolia"} under <span className="font-mono text-blue-200">{ens.parent}</span>
+          </span>
+        </div>
+        <p className="text-sm text-gray-300">
+          The buyer agent finds each service by its ENS name. Price, payee, endpoints and a hash of the analysis code
+          are ENS records, so the agent checks them before it pays.
+        </p>
+        {ens.services.length === 0 ? (
+          <p className="text-sm text-amber-300">The service list could not be read right now.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="text-xs uppercase tracking-wide text-gray-400">
+                <tr className="border-b border-gray-800">
+                  <th className="py-2 pr-4 font-medium">Service</th>
+                  <th className="py-2 pr-4 font-medium">Price</th>
+                  <th className="py-2 pr-4 font-medium">Paid to</th>
+                  <th className="py-2 pr-4 font-medium">Code on ENS</th>
+                  <th className="py-2 pr-4 font-medium">Runs</th>
+                  <th className="py-2 font-medium">Endpoints</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ens.services.map((s) => (
+                  <tr key={s.name} className="border-b border-gray-800/60 align-top last:border-0">
+                    <td className="py-2.5 pr-4">
+                      <div className="break-all font-mono text-blue-200">{s.name}</div>
+                      <div className="text-xs text-gray-400">{s.title}</div>
+                    </td>
+                    <td className="py-2.5 pr-4 text-gray-200">{s.price ?? "free"}</td>
+                    <td className="py-2.5 pr-4">
+                      {s.payTo
+                        ? <a href={`${explorer}/address/${s.payTo}`} className="font-mono text-blue-300 hover:underline">{short(s.payTo)}</a>
+                        : <span className="text-gray-500">–</span>}
+                    </td>
+                    <td className="py-2.5 pr-4">
+                      {!s.onEns ? <span className="text-amber-300">not on ENS</span>
+                        : s.codeMatches ? <span className="text-emerald-300">matches</span>
+                          : s.codeMatches === false ? <span className="text-amber-300">update pending</span>
+                            : <span className="text-gray-400">not checkable</span>}
+                    </td>
+                    <td className="py-2.5 pr-4 text-gray-200">{s.runs ?? "–"}</td>
+                    <td className="py-2.5">
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {s.links.web && <a href={s.links.web} className="rounded border border-gray-700 px-1.5 py-0.5 text-blue-300 hover:border-gray-500">Web</a>}
+                        {s.links.mcp && <a href={s.links.mcp} className="rounded border border-gray-700 px-1.5 py-0.5 text-blue-300 hover:border-gray-500">MCP</a>}
+                        {s.links.a2a && <a href={s.links.a2a} className="rounded border border-gray-700 px-1.5 py-0.5 text-blue-300 hover:border-gray-500">A2A</a>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {onEns.length > 0 && !ensOk && (
+          <p className="text-xs text-amber-300">
+            “Update pending”: the running analysis code changed and its new hash is not on ENS yet. Until it is,
+            the buyer agent will not pay for that service.
           </p>
-        </section>
+        )}
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="rounded-lg border border-gray-800 bg-gray-950/40 p-3">
+            <div className="text-xs font-semibold uppercase tracking-wide text-sky-300">House buyer agent</div>
+            <p className="mt-1 break-all font-mono text-sm text-blue-200">{ens.agent.name}</p>
+            {ens.agent.description && <p className="mt-1 text-sm text-gray-300">{ens.agent.description}</p>}
+            {ens.agent.lastPurchase?.service ? (
+              <p className="mt-2 text-sm text-gray-300">
+                Last purchase, written by the agent on its own name: {ens.agent.lastPurchase.amount} for{" "}
+                <span className="font-mono">{ens.agent.lastPurchase.service}</span>
+                {ens.agent.lastPurchase.at ? ` on ${ens.agent.lastPurchase.at.slice(0, 16).replace("T", " ")} UTC` : ""}.{" "}
+                {ens.agent.lastPurchase.tx && /^0x[0-9a-fA-F]{64}$/.test(ens.agent.lastPurchase.tx) && (
+                  <a href={`${explorer}/tx/${ens.agent.lastPurchase.tx}`} className="text-blue-300 hover:underline">Payment tx</a>
+                )}
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-gray-400">No purchase recorded on its name yet.</p>
+            )}
+          </div>
+          <div className="rounded-lg border border-gray-800 bg-gray-950/40 p-3">
+            <div className="text-xs font-semibold uppercase tracking-wide text-sky-300">Your own agent</div>
+            <p className="mt-1 break-all font-mono text-sm text-blue-200">yourname.{ens.userAgents.namespace}</p>
+            <p className="mt-1 text-sm text-gray-300">
+              Each signed-in user can create an agent with its own ENS name, owned by the user&apos;s wallet. It pays for
+              runs up to its spending limit and records each purchase on its own name.
+            </p>
+            {!ens.userAgents.enabled && <p className="mt-1 text-xs text-amber-300">Not turned on for this deployment yet.</p>}
+          </div>
+        </div>
+      </section>
+      <div className="grid gap-4 md:grid-cols-2">
         <section id="uniswap" className="scroll-mt-6 space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
           <h2 className="font-semibold">Uniswap · Funding swap</h2>
           <p className="text-sm text-gray-300">

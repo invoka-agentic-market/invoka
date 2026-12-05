@@ -109,7 +109,7 @@ export interface ServiceEntry {
   codeMatchesEns: boolean | null;
 }
 
-async function readText(name: string, key: string): Promise<string | null> {
+export async function readText(name: string, key: string): Promise<string | null> {
   try {
     return (await ensClient.getEnsText({ name: normalize(name), key })) ?? null;
   } catch {
