@@ -175,3 +175,15 @@ test("web: checkPayment refuses a higher price, a different payee and an amount 
   assert.deepEqual(failedIds(checkPayment(required({ payTo: OTHER }), service(), payer)), ["terms"]);
   assert.deepEqual(failedIds(checkPayment(required(), service(), { ...payer, maxPerRun: "0.10" })), ["cap"]);
 });
+
+test("third-party: a seller's declared hash passes, a contradicting reported hash refuses", () => {
+  const declared = checkBeforePaying(input({ thirdParty: true, runningCode: null }));
+  assert.equal(declared.ok, true);
+  assert.match(declared.checks.find((c) => c.id === "code").detail, /declared by the seller/);
+  const none = checkBeforePaying(input({ thirdParty: true, runningCode: null, ens: { ...input().ens, code: null } }));
+  assert.equal(none.ok, true);
+  const contradicted = checkBeforePaying(input({ thirdParty: true, runningCode: TAMPERED }));
+  assert.deepEqual(failedIds(contradicted), ["code"]);
+  const wrongPayee = checkBeforePaying(input({ thirdParty: true, runningCode: null, request: { x402Version: 2, accepts: [option({ payTo: OTHER })] } }));
+  assert.deepEqual(failedIds(wrongPayee), ["terms"]);
+});

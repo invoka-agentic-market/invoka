@@ -8,7 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { defaultParent } from "./config.js";
-import { callService, checkOnly, describeService, findServices, trackRecord } from "./discovery.js";
+import { callJsonService, callService, checkOnly, describeService, findServices, trackRecord } from "./discovery.js";
 
 const server = new McpServer({ name: "invoka-ens", version: "0.2.0" });
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
@@ -80,6 +80,21 @@ server.registerTool(
   },
   async ({ name, file_urls, noise_threshold_percent, goal }) =>
     json(await callService(name, file_urls, noise_threshold_percent, goal)),
+);
+
+server.registerTool(
+  "call_service",
+  {
+    description:
+      "Call a third-party service found on ENS (its xyz.invoka.service record says input \"json\", e.g. names under " +
+      `market.${defaultParent}). Sends {"input": ...} to the run URL from ENS. Paid with x402 after the same ENS checks ` +
+      "as run_service. Third-party code hashes are declared by the seller, not verified.",
+    inputSchema: {
+      name: z.string().describe("ENS name of the service, e.g. ens-profile.market.invoka.eth"),
+      input: z.union([z.string(), z.record(z.string(), z.unknown())]).describe("Text or a JSON object, as the service's agent-context says"),
+    },
+  },
+  async ({ name, input }) => json(await callJsonService(name, input)),
 );
 
 await server.connect(new StdioServerTransport());

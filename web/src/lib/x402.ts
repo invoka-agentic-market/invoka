@@ -128,6 +128,8 @@ export function trustInput(required: PaymentRequired | null, service: ServiceEnt
     maxPerRun: payer.maxPerRun,
     networks: Object.keys(chains),
     allowDraft: draftServices,
+    // Market services (lib/market/ens.ts) carry codeStatus: their code hash is the seller's declaration.
+    thirdParty: "codeStatus" in service,
   };
 }
 

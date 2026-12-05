@@ -60,6 +60,12 @@ export interface TrustInput {
   networks: string[];
   /** Local testing only (DRAFT_SERVICES=1): accept a service that is not on ENS yet. */
   allowDraft?: boolean;
+  /**
+   * A third-party service listed by an outside seller. Invoka cannot hash a seller's running code,
+   * so a published hash is the seller's declaration: check 2 passes unless the service itself
+   * reports a different hash. Terms and cap are checked exactly as for first-party services.
+   */
+  thirdParty?: boolean;
 }
 
 export type CheckId = "name" | "code" | "terms" | "cap";
@@ -177,7 +183,12 @@ export function checkBeforePaying(input: TrustInput): TrustResult {
 
   // 2. The code the service runs is the code its name commits to.
   const codeCheck: TrustCheck = { id: "code", title: CHECK_TITLES.code, ok: false, detail: "", mismatches: [] };
-  if (!ens.code) {
+  if (input.thirdParty && !(ens.code && input.runningCode && !same(ens.code, input.runningCode))) {
+    codeCheck.ok = true;
+    codeCheck.detail = ens.code
+      ? `declared by the seller: sha256 ${short(ens.code)} (a third party's running code cannot be verified)`
+      : "third-party service: the seller published no code hash, so there is nothing to verify";
+  } else if (!ens.code) {
     codeCheck.mismatches.push({ field: "code hash", ens: "none published", service: input.runningCode ?? "none reported" });
     codeCheck.detail = `${name} publishes no code hash on ENS, so the agent cannot tell what it would pay for.`;
   } else if (!input.runningCode) {
