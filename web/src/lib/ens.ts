@@ -36,7 +36,7 @@ const useLocalApi = process.env.USE_LOCAL_API === "1" && process.env.VERCEL !== 
  * published ENS records do not name yet, marked "not on ENS". For trying a new service before it
  * is published; its price and payee then come from the API's own claim, not from ENS.
  */
-const draftServices = process.env.DRAFT_SERVICES === "1" && process.env.VERCEL !== "1";
+export const draftServices = process.env.DRAFT_SERVICES === "1" && process.env.VERCEL !== "1";
 /** Demo mode (bundled sample only, no payments) is opt-in, also on Vercel. */
 export const demoOnly = process.env.INVOKA_DEMO_ONLY === "1";
 /** Hosted on Vercel: files go to private Blob storage first (Vercel caps request bodies at ~4.5 MB). */

@@ -75,6 +75,7 @@ export function RunTrail({
   const find = (test: (s: TrailStep) => boolean) => steps.find(test);
   const found = find((s) => s.title === "Found on ENS");
   const checked = find((s) => s.title === "Checked against ENS");
+  const refused = find((s) => s.title === "Refused to pay");
   const asked = find((s) => s.title.startsWith("Service asked to be paid"));
   const signed = find((s) => s.title.endsWith("signed the payment"));
   const settled = find((s) => s.title.startsWith("Payment settled"));
@@ -93,15 +94,19 @@ export function RunTrail({
   // ENS: discovery and the checks before paying; afterwards the agent's own purchase record.
   const ens: Row = { by: "ens", title: "Find and check the service", state: "ready", text: "" };
   if (idle) {
-    ens.text = `Finds ${service} by its ENS name, then checks the price, payee and network against its records before paying.`;
+    ens.text = `Finds ${service} by its ENS name, then checks the running code hash, price, payee and network against its records before paying. Any mismatch: it refuses to pay.`;
     ens.note = agent?.ensUpdates ? `After paying, the agent writes the purchase to its own name, ${agent.name}.` : undefined;
   } else if (running && !found) {
     ens.state = "active";
     ens.text = "Reading the service's ENS records…";
+  } else if (refused) {
+    ens.state = "error";
+    ens.title = "Refused to pay";
+    ens.text = refused.detail;
   } else if (checked || found) {
     ens.state = "done";
     ens.text = checked
-      ? `Found ${service} on ENS. The price, payee and network match its records.`
+      ? `Found ${service} on ENS. The running code hash, price, payee and network match its records.`
       : `Found ${service} on ENS.`;
     if (ensWrite?.link) {
       ens.links = [{ label: `Purchase written to ${agent?.name ?? "its ENS name"} by the agent ↗`, href: ensWrite.link, className: "text-sky-300" }];
@@ -134,7 +139,9 @@ export function RunTrail({
     pay.state = asked || signed ? "error" : "skipped";
     pay.text = signed
       ? "The payment was signed but not settled, so nothing was charged."
-      : asked
+      : refused
+        ? "Refused: what the service asked did not match its ENS name. Nothing was signed."
+        : asked
         ? "Stopped before paying, so nothing was charged."
         : "Not reached.";
   } else {
@@ -158,6 +165,9 @@ export function RunTrail({
     uni.state = "done";
     uni.text = `Swapped on Uniswap: ${swap.detail}.`;
     if (swap.link) uni.links = [{ label: "Swap on Basescan ↗", href: swap.link, className: "text-pink-300" }];
+  } else if (refused) {
+    uni.state = "skipped";
+    uni.text = "Not reached: the agent refused to pay, so it bought nothing.";
   } else if (noSwap) {
     uni.state = "skipped";
     uni.text = noSwap.detail;

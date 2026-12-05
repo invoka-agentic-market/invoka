@@ -9,6 +9,7 @@ import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
 import { PrivateAnalysis } from "@/components/PrivateAnalysis";
 import { RunTrail } from "@/components/RunTrail";
+import { TrustChecklist, type TrustView } from "@/components/TrustChecklist";
 import { CATEGORIES, categoryLabel, categoryOf } from "@/lib/catalog";
 import { WalletBar, type Session } from "@/components/WalletBar";
 import {
@@ -155,6 +156,8 @@ export default function HomePage() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [runSteps, setRunSteps] = useState<RunStep[]>([]);
+  /** The buyer agent's four checks before paying (lib/trust.ts), from /api/run. */
+  const [trust, setTrust] = useState<TrustView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [result, setResult] = useState<GcmsApiResponse | null>(null);
@@ -254,6 +257,7 @@ export default function HomePage() {
   const resetRun = () => {
     setPhase("idle");
     setRunSteps([]);
+    setTrust(null);
     setError(null);
     setReport(null);
     setResult(null);
@@ -343,6 +347,7 @@ export default function HomePage() {
       const res = await fetch(`/api/run?name=${encodeURIComponent(service.name)}`, { method: "POST", body, headers });
       const data = await res.json();
       setRunSteps((data.steps as RunStep[]) ?? []);
+      setTrust((data.trust as TrustView | undefined) ?? null);
       if (!res.ok) throw new Error(data.detail || data.error || `Request failed (${res.status})`);
       setReport(data.report as Report);
       setResult(data.result as GcmsApiResponse);
@@ -866,7 +871,7 @@ export default function HomePage() {
                                 <a className="text-blue-400 hover:text-blue-300" href={payStep.link} target="_blank" rel="noreferrer">
                                   {payStep.detail} ↗
                                 </a>
-                              ) : undefined,
+                              ) : trust && !trust.ok ? "Refused to pay: a check below failed, so nothing was signed." : undefined,
                       },
                       {
                         title: "Analysis",
@@ -888,7 +893,11 @@ export default function HomePage() {
                 </div>
               )}
 
-              {error && (
+              {!demoOnly && isPaid && (trust || phase === "running") && (
+                <TrustChecklist trust={trust} pending={phase === "running"} />
+              )}
+
+              {error && !(trust && !trust.ok) && (
                 <div className="rounded-lg border border-red-900 bg-red-950/50 p-3 text-xs text-red-200">
                   {error}
                   {isPaid && <div className="mt-1 text-red-300/80">Nothing was charged unless a settlement link is shown.</div>}

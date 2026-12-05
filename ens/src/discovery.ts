@@ -3,7 +3,8 @@
  * Used by the CLI and by the MCP server (src/mcp.ts) that AI agents connect to.
  */
 import { normalize } from "viem/ens";
-import { agentAddress, choosePayment, decode, signPayment, type PaymentRequired } from "./x402.js";
+import { MAX_PER_RUN, NETWORKS, agentAddress, decode, signPayment, type PaymentRequired } from "./x402.js";
+import { checkBeforePaying, formatChecklist, type TrustResult } from "./trust.js";
 import {
   CODE_KEY,
   PAYMENT_KEY,
@@ -12,6 +13,7 @@ import {
   SERVICE_KEY,
   SERVICE_RECORD_KEYS,
   SERVICES_KEY,
+  apiUrl,
   defaultParent,
   publicClient,
 } from "./config.js";
@@ -142,9 +144,105 @@ export async function findServices(query?: string, parent = defaultParent): Prom
   });
 }
 
+/**
+ * USE_LOCAL_API=1 (local testing): call API_URL instead of the host an ENS record names, keeping the
+ * path. Every check still compares against the ENS records, as in the web app.
+ */
+export function endpoint(url: string | null | undefined): string | null {
+  if (!url || !/^https?:\/\//.test(url)) return null;
+  if (process.env.USE_LOCAL_API !== "1") return url;
+  const u = new URL(url);
+  return `${apiUrl}${u.pathname}${u.search}`;
+}
+
+/** The hash the service reports for the code it runs now (its manifest, agent-endpoint[web]). */
+export async function runningCodeHash(info: ServiceInfo): Promise<string | null> {
+  const url = endpoint(info.records["agent-endpoint[web]"]);
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    const manifest = (await res.json()) as { code_sha256?: unknown };
+    return typeof manifest.code_sha256 === "string" ? manifest.code_sha256 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The agent's four checks before it signs (trust.ts, the same checklist as the web app): the name
+ * resolves, the running code hash is the one on ENS, the 402 terms are the ENS terms, the price is
+ * within the cap (AGENT_MAX_PER_RUN).
+ */
+export async function checkService(info: ServiceInfo, required: PaymentRequired | null): Promise<TrustResult> {
+  return checkBeforePaying({
+    name: info.name,
+    onEns: Object.values(info.records).some(Boolean) || Boolean(info.address),
+    ens: {
+      address: info.address,
+      price: info.price,
+      network: info.payment?.network ?? null,
+      token: info.payment?.token ?? null,
+      decimals: info.payment?.decimals ?? 6,
+      code: info.records[CODE_KEY] ?? null,
+    },
+    runningCode: await runningCodeHash(info),
+    request: required,
+    maxPerRun: MAX_PER_RUN,
+    networks: NETWORKS,
+  });
+}
+
+/**
+ * Ask a service its price (an unpaid call answers 402 before reading any file) and run the four
+ * checks on it. Never signs anything. Uses the manifest's upload endpoint, which answers 402 even
+ * with no files, falling back to the run URL on ENS.
+ */
+export async function checkOnly(name: string): Promise<TrustResult & { http_status: number | null; checklist: string }> {
+  const info = await describeService(name);
+  let probeUrl: string | null = null;
+  try {
+    const manifestUrl = endpoint(info.records["agent-endpoint[web]"]);
+    if (manifestUrl) {
+      const manifest = (await (await fetch(manifestUrl, { signal: AbortSignal.timeout(15_000) })).json()) as {
+        endpoints?: { run?: string };
+      };
+      probeUrl = endpoint(manifest.endpoints?.run);
+    }
+  } catch {
+    probeUrl = null;
+  }
+  probeUrl ??= endpoint(info.service?.run);
+  let required: PaymentRequired | null = null;
+  let status: number | null = null;
+  if (probeUrl) {
+    try {
+      const res = await fetch(probeUrl, { method: "POST", signal: AbortSignal.timeout(15_000) });
+      status = res.status;
+      required = res.status === 402 ? decode<PaymentRequired>(res.headers.get("PAYMENT-REQUIRED")) : null;
+    } catch {
+      status = null;
+    }
+  }
+  const trust = await checkService(info, required);
+  return { ...trust, http_status: status, checklist: formatChecklist(trust) };
+}
+
+/** What a paying path returns when a check fails: nothing was signed. */
+export function refusal(trust: TrustResult) {
+  return {
+    refused: true,
+    paid: false,
+    service: trust.name,
+    reason: trust.reason,
+    checks: trust.checks,
+    checklist: formatChecklist(trust),
+  };
+}
+
 /** Past runs (from the reports URL on ENS) and whether the endpoint runs the code ENS says. */
 export async function trackRecord(info: ServiceInfo): Promise<TrackRecord | null> {
-  const reportsUrl = info.records[REPORTS_KEY];
+  const reportsUrl = endpoint(info.records[REPORTS_KEY]);
   if (!reportsUrl) return null;
   const res = await fetch(`${reportsUrl}?limit=5`);
   if (!res.ok) return null;
@@ -153,16 +251,8 @@ export async function trackRecord(info: ServiceInfo): Promise<TrackRecord | null
     reports: TrackRecord["recent"];
   };
 
-  let codeMatches: boolean | null = null;
-  const manifestUrl = info.records["agent-endpoint[web]"];
-  if (manifestUrl && info.records[CODE_KEY]) {
-    try {
-      const manifest = (await (await fetch(manifestUrl)).json()) as { code_sha256?: string };
-      codeMatches = manifest.code_sha256 === info.records[CODE_KEY];
-    } catch {
-      codeMatches = null;
-    }
-  }
+  const running = info.records[CODE_KEY] ? await runningCodeHash(info) : null;
+  const codeMatches = running ? running === info.records[CODE_KEY] : null;
   return {
     ...data.stats,
     recent: data.reports.map(({ id, created_at, code_sha256, result_sha256 }) => ({
@@ -178,8 +268,9 @@ export async function trackRecord(info: ServiceInfo): Promise<TrackRecord | null
 /**
  * Resolve the run URL from ENS, then use the declared input mode. Demo services
  * run their bundled sample; others take public file URLs. Paid services answer
- * 402 (x402). With AGENT_PRIVATE_KEY set, this agent checks the request against
- * the service's ENS records, signs the payment and retries.
+ * 402 (x402). The agent then runs its four checks (checkService); if any fails it
+ * returns { refused: true, checks } and signs nothing. With AGENT_PRIVATE_KEY set
+ * and every check passed, it signs the payment and retries.
  */
 export async function callService(
   name: string,
@@ -188,7 +279,7 @@ export async function callService(
   goal?: string,
 ): Promise<unknown> {
   const info = await describeService(name);
-  const runUrl = info.service?.run;
+  const runUrl = endpoint(info.service?.run);
   if (!runUrl) throw new Error(`${name} has no ${SERVICE_KEY} record with a run URL.`);
   const demo = info.service?.input === "demo";
   if (demo && (fileUrls.length > 0 || noiseThresholdPercent !== undefined)) {
@@ -207,20 +298,21 @@ export async function callService(
 
   let res = await post();
   let paidBy: string | null = null;
+  let checks: TrustResult["checks"] | null = null;
   if (res.status === 402) {
     const required = decode<PaymentRequired>(res.headers.get("PAYMENT-REQUIRED"));
-    if (!required) throw new Error(`${name} answered 402 without a PAYMENT-REQUIRED header.`);
-    if (!agentAddress) return { payment_required: required, note: "Set AGENT_PRIVATE_KEY to let this agent pay." };
-    const option = choosePayment(
-      required,
-      { address: info.address, price: info.price, ...info.payment },
-      name,
-    );
-    res = await post({ "PAYMENT-SIGNATURE": await signPayment(required, option) });
+    // The four checks come first, with or without a key: a refusal signs nothing.
+    const trust = await checkService(info, required);
+    if (!trust.ok || !trust.option || !required) return refusal(trust);
+    if (!agentAddress) {
+      return { payment_required: required, checks: trust.checks, note: "Set AGENT_PRIVATE_KEY to let this agent pay." };
+    }
+    res = await post({ "PAYMENT-SIGNATURE": await signPayment(required, trust.option) });
     paidBy = agentAddress;
+    checks = trust.checks;
   }
   const out = await res.json().catch(() => ({ error: res.statusText }));
   if (!res.ok) throw new Error(`${name} failed (${res.status}): ${JSON.stringify(out)}`);
   const settlement = decode<Record<string, unknown>>(res.headers.get("PAYMENT-RESPONSE"));
-  return paidBy ? { ...out, x402: { paid_by: paidBy, settlement } } : out;
+  return paidBy ? { ...out, x402: { paid_by: paidBy, settlement, checks } } : out;
 }
