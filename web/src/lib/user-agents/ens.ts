@@ -87,7 +87,7 @@ export const dnsEncode = (name: string): Hex => toHex(packetToBytes(normalize(na
 // ---------------------------------------------------------------- labels
 
 const RESERVED = new Set([
-  "admin", "agent", "agents", "api", "app", "concierge", "ens", "help", "house", "invoka", "labagents",
+  "admin", "agent", "agents", "api", "app", "concierge", "ens", "help", "house", "invoka",
   "mcp", "official", "owner", "registrar", "root", "security", "service", "services", "support", "system", "www",
 ]);
 

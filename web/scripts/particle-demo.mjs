@@ -1,7 +1,7 @@
 // Bloxchain (ParticleCS) governed account for Invoka on Base Sepolia.
 //
 // The lab's budget sits in a BasicAccount minted by the official BasicFactory. The buyer agent
-// (concierge.labagents.eth) holds one custom role that can only REQUEST a native-ETH transfer:
+// (concierge.invoka.eth) holds one custom role that can only REQUEST a native-ETH transfer:
 // executeWithTimeLock + __bloxchain_native_transfer__. Nothing moves until the owner approves, alone
 // after the account's timelock, or at once by signing an approval that the broadcaster relays.
 // A wallet without a role that sends the identical request is reverted on chain with NoPermission.
@@ -50,8 +50,8 @@ const SEND = args.includes("--send");
 
 // ---------- fixed demo parameters ----------
 const EXPECTED = {
-  owner: "0x3bcb88c92F45035b401F592534f766E7aEdD3535", // lab manager, owns labagents.eth
-  agent: "0xa888841a5eF670Fe103BD050a6386800daAA8A94", // concierge.labagents.eth (buyer agent)
+  owner: "0x3bcb88c92F45035b401F592534f766E7aEdD3535", // lab manager, owns invoka.eth
+  agent: "0xa888841a5eF670Fe103BD050a6386800daAA8A94", // concierge.invoka.eth (buyer agent)
 };
 const TIMELOCK_SEC = 86_400n; // BasicAccount.MIN_TIME_LOCK_PERIOD (1 day); shorter reverts InvalidTimeLockPeriod
 const TOPUP_WEI = parseEther("0.0003"); // one run's funding cap (MAX_FUNDING_WEI in src/lib/sponsor-chain.ts)
@@ -357,7 +357,7 @@ async function request() {
   // The first request is the evidence on /transparency (log.request); later ones (--force) go to log.requests.
   const extra = Boolean(log.request);
   const receipt = await send({
-    name: extra ? "request-extra" : "request", what: `ALLOWED: the agent (concierge.labagents.eth) requests a ${formatEther(TOPUP_WEI)} ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner`,
+    name: extra ? "request-extra" : "request", what: `ALLOWED: the agent (concierge.invoka.eth) requests a ${formatEther(TOPUP_WEI)} ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner`,
     from: a.agent, to: account, data: encodeFunctionData(call), gas: ((await base.estimateContractGas({ ...call, account: a.agent })) * 13n) / 10n,
   });
   const ledgerId = txIdFromReceipt(receipt, { address: account });

@@ -26,6 +26,7 @@ import {
 } from "./abis.js";
 import { SEPOLIA_V2, apiUrl, chain, defaultParent, explorerTx, publicClient, walletClient } from "./config.js";
 import { readText } from "./discovery.js";
+import { logTx } from "./plan.js";
 
 export interface RecordSet {
   chain: string;
@@ -125,7 +126,8 @@ export async function publish({ dryRun = false } = {}): Promise<void> {
       args: [calls.slice(i, i + 20)],
     });
     console.log(`tx ${explorerTx(hash)}`);
-    await publicClient.waitForTransactionReceipt({ hash });
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    logTx(parent, `publish-records: resolver multicall, ${calls.slice(i, i + 20).length} records`, hash, receipt.blockNumber, receipt.status);
   }
 
   const failed = [];
@@ -185,6 +187,7 @@ export async function setupResolver(): Promise<void> {
   });
   console.log(`deploy resolver: ${explorerTx(deployHash)}`);
   const receipt = await publicClient.waitForTransactionReceipt({ hash: deployHash });
+  logTx(defaultParent, "setup-resolver: deploy the parent's Permissioned Resolver", deployHash, receipt.blockNumber, receipt.status);
   const [deployed] = parseEventLogs({ abi: verifiableFactoryAbi, logs: receipt.logs, eventName: "ProxyDeployed" });
   if (!deployed) throw new Error("No ProxyDeployed event in the receipt.");
   const resolver = deployed.args.proxyAddress;
@@ -203,6 +206,7 @@ export async function setupResolver(): Promise<void> {
     args: [tokenId, resolver],
   });
   console.log(`set resolver on ${defaultParent}: ${explorerTx(setHash)}`);
-  await publicClient.waitForTransactionReceipt({ hash: setHash });
+  const setReceipt = await publicClient.waitForTransactionReceipt({ hash: setHash });
+  logTx(defaultParent, `setup-resolver: set ${defaultParent}'s resolver to ${resolver}`, setHash, setReceipt.blockNumber, setReceipt.status);
   console.log("Done. Now run: pnpm publish-records");
 }

@@ -13,7 +13,7 @@
     "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
   },
   "agent": {
-    "name": "concierge.labagents.eth",
+    "name": "concierge.invoka.eth",
     "address": "0xa888841a5eF670Fe103BD050a6386800daAA8A94"
   },
   "txs": [

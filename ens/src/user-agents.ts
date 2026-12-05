@@ -60,7 +60,7 @@ import {
 export const NAMESPACE_LABEL = "agents";
 export const MAX_PER_RUN_KEY = `${RECORD_PREFIX}.max-per-run`;
 export const NAMESPACE_DESCRIPTION =
-  "Buyer agents of Invoka users. Each name belongs to its user's wallet; its agent pays for lab analyses with x402.";
+  "Buyer agents of Invoka users. Each name belongs to its user's wallet; its agent pays for services with x402.";
 const ROLE_KEY = `${RECORD_PREFIX}.role`;
 /** The token roles a user gets on their agent name: they may point it at another resolver. */
 export const USER_NAME_ROLES = ROLE_SET_RESOLVER | ROLE_SET_RESOLVER_ADMIN;
@@ -130,12 +130,12 @@ export function agentResolverInit(name: string, user: Address, agent: Address, r
 interface Namespace {
   parent: string;
   name: string;
-  /** labagents.eth's own subname registry, where "agents" is registered. */
+  /** invoka.eth's own subname registry, where "agents" is registered. */
   parentRegistry: Address;
-  /** agents.labagents.eth's subname registry. */
+  /** agents.invoka.eth's subname registry. */
   registry: Address;
   salt: bigint;
-  /** The parent's resolver, which serves agents.labagents.eth itself (owner-only). */
+  /** The parent's resolver, which serves agents.invoka.eth itself (owner-only). */
   houseResolver: Address;
   expiry: bigint;
 }

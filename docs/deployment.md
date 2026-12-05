@@ -21,7 +21,7 @@ For a rollback to the preceding release, use `dpl_9L1U4xzEuZdMg1EE3egLcXrek2Xr` 
 
 ## Demo mode
 
-- The public catalog serves `gcms-profile.labagents.eth`. The body-free HTTP endpoint `POST /services/gcms-profile/run-demo` and MCP tool `run_demo` analyze a bundled synthetic mzML sample. The report includes the input hash, analysis code hash, result hash and two integrated peaks near 1.5 and 3.5 minutes.
+- The public catalog serves `gcms-profile.invoka.eth`. The body-free HTTP endpoint `POST /services/gcms-profile/run-demo` and MCP tool `run_demo` analyze a bundled synthetic mzML sample. The report includes the input hash, analysis code hash, result hash and two integrated peaks near 1.5 and 3.5 minutes.
 - The public FastAPI upload and external URL routes return 403. The hosted private sample flow uses the wallet-authenticated Next.js routes described below. The local paid workflow continues to use the existing local routes.
 - The first request computes the sample and stores the report and result together in the private `invoka-demo-reports` Blob store. Repeat requests for the same fixture, service, code and parameters reuse the report. The count in the directory measures saved reports. Preview and Production use distinct keys. The API serves the report and result JSON through `/reports/<id>` and `/reports/<id>/result`.
 - The browser shows whether the service records came from ENS or the API's draft. The code comparison checks the advertised analysis hash against the published record.
@@ -47,7 +47,7 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 
 | Setting | Where it comes from |
 | --- | --- |
-| `ENS_PARENT_NAME=labagents.eth`, `ENS_CHAIN=sepolia` | Set for Preview and Production |
+| `ENS_PARENT_NAME=invoka.eth`, `ENS_CHAIN=sepolia` | Set for Preview and Production |
 | `API_URL` | Vercel injects the service binding into Next.js |
 | `PUBLIC_URL` | Optional canonical origin override. By default use the Vercel preview URL or production domain |
 | `BLOB_STORE_ID`, `VERCEL_OIDC_TOKEN` | Private Blob connection with Vercel OIDC |
@@ -64,9 +64,9 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 | `UNISWAP_SWAP_TX` | Optional public Base Sepolia hash of a real agent swap, shown on `/transparency` and on the run page's agent card. The recorded one is in `web/deployments/uniswap-base-sepolia.json` |
 | `UNISWAP_API_KEY` | Optional Uniswap Trading API key from developers.uniswap.org. Adds a Trading API quote next to each swap and on `/transparency`. Keep it server-side |
 | `AGENT_ENS_UPDATES=1` | Lets the buyer agent write `xyz.invoka.last-purchase` on its own ENS name after a settled payment. It needs Sepolia ETH for gas |
-| `USER_AGENTS=1` | Optional. Lets signed-in users create their own buyer agent, `<label>.agents.labagents.eth` (see [ens-agents.md](ens-agents.md#per-user-agents)). Unset: everyone uses the house agent, exactly as before. Needs the next two settings and the private Blob store |
+| `USER_AGENTS=1` | Optional. Lets signed-in users create their own buyer agent, `<label>.agents.invoka.eth` (see [ens-agents.md](ens-agents.md#per-user-agents)). Unset: everyone uses the house agent, exactly as before. Needs the next two settings and the private Blob store |
 | `AGENT_KEYS_SECRET` | Secret, at least 32 characters (for example `openssl rand -base64 32`). Encrypts the user agents' keys. Use its own value per environment and never change it while agents hold funds: their keys could no longer be read |
-| `ENS_REGISTRAR_KEY` | Secret. The registrar hot wallet `0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC` on Sepolia. It may only register names under `agents.labagents.eth`. Keep it funded with a little SepoliaETH (it stops below 0.0003) |
+| `ENS_REGISTRAR_KEY` | Secret. The registrar hot wallet `0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC` on Sepolia. It may only register names under `agents.invoka.eth`. Keep it funded with a little SepoliaETH (it stops below 0.0003) |
 | `USER_AGENT_MAX_CAP` | Optional. Highest limit per run for a user's agent, in USDC (default `2.00`) |
 | `PUBCHEM_LOOKUPS` | API only. On by default. `gcms-identify` looks up library matches in PubChem (CID, formula, structure) and searches exact-mass candidates for unmatched peaks of high-resolution runs. Sends only compound names, InChIKeys and masses. `0` turns it off. A PubChem failure never fails a run |
 | `FACILITATOR_FALLBACK_URLS` | API only. Comma-separated x402 facilitators tried after the main one. Default `https://facilitator.payai.network` |
@@ -75,7 +75,7 @@ Use `BLOB_READ_WRITE_TOKEN` for the upload-token issuer, alongside the existing 
 
 Upload credentials to Vercel Preview and Production as sensitive variables. The production origin, backend binding and storage credentials come from the existing Vercel project configuration. The ENS signer stays in the owner’s local environment, and local ports and filesystem paths apply only to local runs.
 
-For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=labagents.eth PUBLIC_URL=http://127.0.0.1:8000 .venv/bin/uvicorn app.main:app --port 8000` from `api/`. From `web/`, run `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=labagents.eth API_URL=http://127.0.0.1:8000 PUBLIC_URL=http://127.0.0.1:8000 pnpm dev`. Local demo reports go under `REPORTS_DIR/demo/`.
+For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=invoka.eth PUBLIC_URL=http://127.0.0.1:8000 .venv/bin/uvicorn app.main:app --port 8000` from `api/`. From `web/`, run `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=invoka.eth API_URL=http://127.0.0.1:8000 PUBLIC_URL=http://127.0.0.1:8000 pnpm dev`. Local demo reports go under `REPORTS_DIR/demo/`.
 
 ## Deploy and verify
 
@@ -90,13 +90,14 @@ For a local rehearsal, run the API with `INVOKA_DEMO_ONLY=1 ENS_PARENT_NAME=laba
 
 ## ENS handoff
 
-The December 3 production dry run found 12 Sepolia record changes. The published records still need the ENS owner's signature.
+The parent is `invoka.eth` (Sepolia, ENSv2), owned by `0x3bcb…3535`. On December 5 its resolver, the records of the parent, the four services and the buyer agent, the subname registry, the ERC-8004 identities, the ENSIP-25/31 records, the agent's setter grant and `agents.invoka.eth` were published from a local API run with `ENS_PARENT_NAME=invoka.eth PUBLIC_URL=https://invoka-iota.vercel.app WEB_URL=https://invoka-iota.vercel.app` (every transaction is in `ens/deployments/sepolia.json`). Production must run with `ENS_PARENT_NAME=invoka.eth` so that `/ens/records` matches the chain.
 
-Once production passes, run the read-only diff from the repository root using the actual public origin.
+`xyz.invoka.code` changes whenever a hashed file in `api/app` changes (see [ens-agents.md](ens-agents.md#code-hash)). After such a deploy, run the read-only diff from the repository root using the actual public origin, then publish and verify.
 
 ```bash
-API_URL=https://invoka-iota.vercel.app ENS_PARENT_NAME=labagents.eth ENS_CHAIN=sepolia \
+API_URL=https://invoka-iota.vercel.app ENS_PARENT_NAME=invoka.eth ENS_CHAIN=sepolia \
   pnpm --dir ens publish-records --dry-run
+# then, as the owner: publish-records, a2a --send (ERC-8004 files), and verify
 ```
 
-The owner should review the full draft at `/ens/records` before signing. The draft points the parent directory and profile service to the production origin, lists the public profile only, and clears the profile's price/payment text records if present. Treat the report and manifest links as live on ENS after a fresh resolver read verifies the write. Use `pnpm --dir ens describe gcms-profile.labagents.eth` and check `code_matches_ens`. Then run `pnpm --dir ens run-service gcms-profile.labagents.eth` with the same parent/chain and no file arguments. Keep the resulting transaction link and a matching report URL for the ENS submission.
+The owner should review the full draft at `/ens/records` before signing. The draft points the parent directory and profile service to the production origin, lists the public profile only, and clears the profile's price/payment text records if present. Treat the report and manifest links as live on ENS after a fresh resolver read verifies the write. Use `pnpm --dir ens describe gcms-profile.invoka.eth` and check `code_matches_ens`. Then run `pnpm --dir ens run-service gcms-profile.invoka.eth` with the same parent/chain and no file arguments. Keep the resulting transaction link and a matching report URL for the ENS submission.

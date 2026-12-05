@@ -7,7 +7,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 register("./ts-paths.mjs", import.meta.url);
 process.env.AGENT_KEYS_SECRET = "test-secret-that-is-long-enough-0123456789";
-process.env.ENS_PARENT_NAME = "labagents.eth";
+process.env.ENS_PARENT_NAME = "invoka.eth";
 
 const { encryptKey, decryptKey } = await import("../src/lib/user-agents/store.ts");
 const { labelProblem, resolverSalt } = await import("../src/lib/user-agents/ens.ts");
@@ -46,7 +46,7 @@ test("spending limit: the ENS record, never above the cap, stored choice as fall
 test("resolver salt depends on owner and agent", () => {
   const a = "0x0000000000000000000000000000000000000001";
   const b = "0x0000000000000000000000000000000000000002";
-  const name = "my-lab.agents.labagents.eth";
+  const name = "my-lab.agents.invoka.eth";
   assert.notEqual(resolverSalt(name, a, b), resolverSalt(name, b, b));
   assert.notEqual(resolverSalt(name, a, a), resolverSalt(name, a, b));
 });

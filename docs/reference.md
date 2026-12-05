@@ -82,7 +82,7 @@ The steps follow what GC-MS data-analysis software does ([api/app/gcms.py](../ap
 
 ## Sponsor integrations: Uniswap
 
-The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on Base Sepolia. When it is short of the token a service asks for, it **buys exactly the missing amount on Uniswap v3 with ETH, then pays**. Uniswap is part of the payment path, not a side quote.
+The buyer agent (`concierge.invoka.eth`) pays services with x402 in USDC on Base Sepolia. When it is short of the token a service asks for, it **buys exactly the missing amount on Uniswap v3 with ETH, then pays**. Uniswap is part of the payment path, not a side quote.
 
 1. The service answers HTTP 402. The agent checks the request against the service's ENS records ([route.ts#L112](../web/src/app/api/run/route.ts#L112)).
 2. [`fundPayment`](../web/src/lib/swap.ts#L103) reads the agent's balance of the requested token and decides how much to buy ([`amountToBuy`](../web/src/lib/sponsor-chain.ts#L217)).
@@ -98,7 +98,7 @@ The buyer agent (`concierge.labagents.eth`) pays services with x402 in USDC on B
 | What | Value |
 | --- | --- |
 | Swap tx | [`0x8a360f84…a65b80b`](https://sepolia.basescan.org/tx/0x8a360f84579f4800b062d78e5d12244efaf802082fcf97487700d1e68a65b80b), block 67336390 |
-| From | buyer agent `0xa888841a5eF670Fe103BD050a6386800daAA8A94` (`concierge.labagents.eth`) |
+| From | buyer agent `0xa888841a5eF670Fe103BD050a6386800daAA8A94` (`concierge.invoka.eth`) |
 | Bought | 0.50 USDC (exact output) |
 | Paid | 0.000122242439915937 ETH, equal to the QuoterV2 quote at block 67336380. The 1% slippage room (0.000001222 ETH) was refunded in the same tx. |
 | Pool | WETH/USDC 0.3% [`0x46880b40…dD25F4Ad`](https://sepolia.basescan.org/address/0x46880b404CD35c165EDdefF7421019F8dD25F4Ad), the cheapest of the four fee tiers |
@@ -119,12 +119,12 @@ The addresses come from the [Uniswap v3 Base deployments](https://developers.uni
 
 ## Sponsor integrations: Bloxchain
 
-The lab's purchasing budget sits in a **Bloxchain governed account** on Base Sepolia. The buyer agent (`concierge.labagents.eth`) can ask it for ETH to fund a run, but it cannot move the money: its role can only *request* one kind of action, a native-ETH top-up. The lab manager (owner) approves. The account enforces this on chain: a wallet without the role that sends the identical request is reverted with `NoPermission`, and so is the agent when it tries to approve its own request. The full cycle is on Base Sepolia: request, two refusals, the owner's approval, and the 0.0003 ETH payout to the agent. In the app, the agent files its own top-up request when it runs low on ETH (off by default, `AGENT_TOPUP=bloxchain`), and the owner approves or cancels it on the **Approvals** page with one wallet signature.
+The lab's purchasing budget sits in a **Bloxchain governed account** on Base Sepolia. The buyer agent (`concierge.invoka.eth`) can ask it for ETH to fund a run, but it cannot move the money: its role can only *request* one kind of action, a native-ETH top-up. The lab manager (owner) approves. The account enforces this on chain: a wallet without the role that sends the identical request is reverted with `NoPermission`, and so is the agent when it tries to approve its own request. The full cycle is on Base Sepolia: request, two refusals, the owner's approval, and the 0.0003 ETH payout to the agent. In the app, the agent files its own top-up request when it runs low on ETH (off by default, `AGENT_TOPUP=bloxchain`), and the owner approves or cancels it on the **Approvals** page with one wallet signature.
 
 **Architecture**
 
 - **Account:** a `BasicAccount` clone minted by the official `BasicFactory` (`cloneBlox(owner, broadcaster, recovery, 86400)`), from the `createx-v1.1.0` catalog shipped in `@bloxchain/contracts` 2.0.0 (`official-deployed-addresses.json`). Built with `@bloxchain/sdk` 2.0.2. Both are the latest on npm.
-- **Roles:** owner = the lab manager (also owns `labagents.eth`); broadcaster and recovery = separate test wallets; `INVOKA_BUYER_AGENT` = a runtime role with one wallet, the agent, holding only `EXECUTE_TIME_DELAY_REQUEST` on `executeWithTimeLock` and on `__bloxchain_native_transfer__()`.
+- **Roles:** owner = the lab manager (also owns `invoka.eth`); broadcaster and recovery = separate test wallets; `INVOKA_BUYER_AGENT` = a runtime role with one wallet, the agent, holding only `EXECUTE_TIME_DELAY_REQUEST` on `executeWithTimeLock` and on `__bloxchain_native_transfer__()`.
 - **Approval:** the owner holds approve/cancel on native transfers. Direct approval (`approveTimeLockExecution`) waits for the 1-day timelock (`BasicAccount.MIN_TIME_LOCK_PERIOD`; shorter reverts `InvalidTimeLockPeriod`). An owner-signed EIP-712 approval relayed by the broadcaster (`approveTimeLockExecutionWithMetaTx`) is not time-bound: it takes two keys.
 - **Agent flow:** the top-up is 0.0003 ETH, the same cap as one Uniswap funding swap ([sponsor-chain.ts](../web/src/lib/sponsor-chain.ts)). Once approved, the agent uses the ETH for gas and to buy USDC on Uniswap before paying with x402.
 - **In the app:** with `AGENT_TOPUP=bloxchain`, the paid run ([`/api/run`](../web/src/app/api/run/route.ts#L174)) checks the agent's ETH after the payment step. Below `AGENT_TOPUP_BELOW_ETH` (default 0.0006), the agent [files the top-up request itself](../web/src/lib/particle-topup.ts#L61) with its own key, and the run shows it as a step with the tx link. It keeps at most one open request (it reads the account's pending list, which its role may read), and then shows "still waiting" instead of filing again. Nobody funds the agent freely; the lab manager approves each top-up. It is off by default, and a failure here never fails or blocks a paid run.
@@ -137,7 +137,7 @@ The lab's purchasing budget sits in a **Bloxchain governed account** on Base Sep
 | BasicFactory (official) | [`0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8`](https://sepolia.basescan.org/address/0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8) |
 | BasicAccount implementation (official) | [`0xcD82b509a099B69e612eBC8c20bBe9f900b17402`](https://sepolia.basescan.org/address/0xcD82b509a099B69e612eBC8c20bBe9f900b17402) |
 | Owner (lab manager) | `0x3bcb88c92F45035b401F592534f766E7aEdD3535` |
-| Agent (`concierge.labagents.eth`) | `0xa888841a5eF670Fe103BD050a6386800daAA8A94` |
+| Agent (`concierge.invoka.eth`) | `0xa888841a5eF670Fe103BD050a6386800daAA8A94` |
 | Broadcaster / recovery (test wallets) | `0x26aef5c4281b6283Eb3c4eBB8032F495B6b6428F` / `0xAB8E5D4142CAfdF068411bB69201A1885f6427F3` |
 | Outsider (no role) | `0x5B992D828d96ead4f7af54cB0E1a62681e733a11` |
 
@@ -231,22 +231,16 @@ All records are written on the parent's **Permissioned Resolver** (ENSv2). Each 
 
 ## Live on Sepolia
 
-The services are published on the test name **`labagents.eth`** while `invoka.eth` is being registered. Same code and records; only the parent name differs.
-
 | | |
 | --- | --- |
-| Parent name | [`labagents.eth`](https://sepolia.app.ens.domains/labagents.eth) |
-| Services | `gcms-profile.labagents.eth`, `gcms-identify.labagents.eth`, `gcms-compare.labagents.eth` |
-| Buyer agent | `concierge.labagents.eth` |
-| Subname registry (ENSv2 UserRegistry) | [`0x4e4Df6f64e5127E068008644B60a867c259cAE6c`](https://sepolia.etherscan.io/address/0x4e4Df6f64e5127E068008644B60a867c259cAE6c) |
-| Resolver (ENSv2 Permissioned Resolver) | [`0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A`](https://sepolia.etherscan.io/address/0xb04b17f17A9ea5F0dF3AAf03F56210889262BB5A) (its transactions are the record writes) |
+| Parent name | [`invoka.eth`](https://sepolia.app.ens.domains/invoka.eth), owner `0x3bcb88c92F45035b401F592534f766E7aEdD3535` |
+| Services | `gcms-profile.invoka.eth`, `gcms-identify.invoka.eth`, `gcms-compare.invoka.eth`, `ld50-fit.invoka.eth` |
+| Buyer agent | `concierge.invoka.eth` |
+| Users' agents | `<label>.agents.invoka.eth` |
+| Subname registry (ENSv2 UserRegistry) | [`0xBb4a72aae6E70C63bd5c273dA1A938e48d2b23ce`](https://sepolia.etherscan.io/address/0xBb4a72aae6E70C63bd5c273dA1A938e48d2b23ce) |
+| Resolver (ENSv2 Permissioned Resolver) | [`0x4B568140aA27D223065e61163f4127F73c9D1Fdf`](https://sepolia.etherscan.io/address/0x4B568140aA27D223065e61163f4127F73c9D1Fdf) (its transactions are the record writes) |
 
-On December 4, 2026 (UTC), `pnpm --dir ens verify` passed all 54 checks:
-
-- The four agent names are registered in the parent's subname registry and resolve through the ENS Universal Resolver from their own entry, with every record unchanged.
-- The records on chain match what the live site publishes at `https://invoka-iota.vercel.app/ens/records`, and the MCP, web and A2A endpoints answer. Each service's A2A quote matches its ENS price.
-- `xyz.invoka.code` matches the analysis code in this repository and on the live site.
-- The buyer agent's last purchase on ENS is a real USDC payment on Base Sepolia, at the price and to the payee on ENS.
+On December 5, 2026 (UTC), `pnpm --dir ens verify` passed every on-chain check (49 of 68): registry, ownership, resolver entries, code hash against this checkout, ERC-8004 links both ways, ENSIP-31 and ENSIP-11 records, and the agent's setter grant. The other checks fetch the live site, which must be redeployed with `ENS_PARENT_NAME=invoka.eth` first, and read the buyer agent's last purchase, which its first paid run on `invoka.eth` writes.
 
 ## ENSv2 agents: proof for judges
 
@@ -254,85 +248,73 @@ Every agent is a real ENSv2 name with an on-chain ERC-8004 identity, ENSIP-31 pa
 
 ```bash
 cd ens && pnpm install
-ENS_PARENT_NAME=labagents.eth pnpm verify   # name → registry → records → endpoints → code hash → ERC-8004 → payment
-ENS_PARENT_NAME=labagents.eth pnpm snapshot # every record, and where each name resolves from
-pnpm a2a-call gcms-profile.labagents.eth sample   # find the A2A card on ENS, run the free sample over A2A
+pnpm verify     # name → registry → records → endpoints → code hash → ERC-8004 → payment
+pnpm snapshot   # every record, and where each name resolves from
+pnpm a2a-call gcms-profile.invoka.eth sample   # find the A2A card on ENS, run the free sample over A2A
 ```
-
-The first command ends with `✓ all 54 checks passed`.
 
 | Name | Role | Name owner | ERC-8004 agent | Paid in |
 | --- | --- | --- | --- | --- |
-| `gcms-profile.labagents.eth` | service, 0.50 USDC | payee `0x3bcb…3535` | #11577 | USDC on Base Sepolia (x402) |
-| `gcms-identify.labagents.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11578 | USDC on Base Sepolia (x402) |
-| `gcms-compare.labagents.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11579 | USDC on Base Sepolia (x402) |
-| `concierge.labagents.eth` | buyer agent | the agent's wallet `0xa888…8A94` | #11580 (agent wallet signed by itself) | pays the services |
+| `gcms-profile.invoka.eth` | service, 0.50 USDC | payee `0x3bcb…3535` | #11577 | USDC on Base Sepolia (x402) |
+| `gcms-identify.invoka.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11578 | USDC on Base Sepolia (x402) |
+| `gcms-compare.invoka.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11579 | USDC on Base Sepolia (x402) |
+| `ld50-fit.invoka.eth` | service, 0.50 USDC | payee `0x3bcb…3535` | #11675 | USDC on Base Sepolia (x402) |
+| `concierge.invoka.eth` | buyer agent | the agent's wallet `0xa888…8A94` | #11580 (agent wallet signed by itself) | pays the services |
 
 What each piece shows:
 
-- **ENSv2 subnames.** `labagents.eth` points to its own [UserRegistry](https://sepolia.etherscan.io/address/0x4e4Df6f64e5127E068008644B60a867c259cAE6c) (deployed through the ENSv2 VerifiableFactory). Each agent is registered there, owned by the wallet it resolves to, with the same resolver as before. The parent keeps all registry roles.
-- **ERC-8004 identity, linked both ways ([ENSIP-25](https://docs.ens.domains/ensip/25)).** Each agent is registered in the ERC-8004 [Identity Registry](https://sepolia.etherscan.io/address/0x8004A818BFB912233c491871b3d84c89A494BD9e). Its registration file is stored on chain as a `data:` URI and lists the ENS name as a service. Each ENS name carries `agent-registration[<registry>][<id>] = 1`. The buyer agent's ERC-8004 wallet is its paying wallet, set with its own EIP-712 signature.
+- **ENSv2 subnames.** `invoka.eth` points to its own [UserRegistry](https://sepolia.etherscan.io/address/0xBb4a72aae6E70C63bd5c273dA1A938e48d2b23ce) (deployed through the ENSv2 VerifiableFactory). Each agent is registered there, owned by the wallet it resolves to, with the parent's resolver. The parent keeps all registry roles.
+- **ERC-8004 identity, linked both ways ([ENSIP-25](https://docs.ens.domains/ensip/25)).** Each agent is registered in the ERC-8004 [Identity Registry](https://sepolia.etherscan.io/address/0x8004A818BFB912233c491871b3d84c89A494BD9e). Its registration file is stored on chain as a `data:` URI and lists the ENS name as a service. Each ENS name carries `agent-registration[<registry>][<id>] = 1`. The buyer agent's ERC-8004 wallet is its paying wallet, set with its own EIP-712 signature. Agents #11577 to #11580 were first registered for an earlier test name; their files were rewritten for the `invoka.eth` names, so no identity points to the old names.
 - **Payment preferences ([ENSIP-31](https://docs.ens.domains/ensip/31)).** Each service has a `payment-preference` data record for USDC on Base Sepolia and its Base Sepolia address (ENSIP-11). They agree with `xyz.invoka.payment`, which the x402 flow uses. `pnpm describe <name>` and the ENS MCP server return both, parsed.
-- **Enhanced Access Control.** The owner granted the buyer agent's address the right to set only `xyz.invoka.last-purchase` (`grantSetterRoles`). The agent then wrote its last purchase with its own key: from the CLI, from the web app's `recordPurchaseOnEns`, and automatically after a paid A2A run. `pnpm delegate` simulates the agent trying to change a price or a description: both revert with `EACUnauthorizedAccountRoles`. `verify` checks that the recorded purchase is a real USDC transfer on Base Sepolia, at the price and payee on ENS.
-- **A2A.** Each service serves an A2A 1.0 Agent Card at `/services/{label}/.well-known/agent-card.json` and a JSON-RPC endpoint at `/services/{label}/a2a`. Over A2A a client can get a quote, run the service, and pay with x402 (the A2A x402 extension), through the same verify, run, settle path as the HTTP API. `pnpm a2a-call <name>` is an A2A client that finds the card through `agent-endpoint[a2a]` on ENS, checks the payment request against the ENS price and payee, and pays. Each service's ERC-8004 file lists the same card. On December 4 the buyer agent found `gcms-profile.labagents.eth`'s card on ENS, paid 0.50 USDC over A2A, got its report, and recorded the purchase on its own ENS name (transactions 18 to 22, details in [docs/ens-agents.md](ens-agents.md#a2a-on-chain-and-live-december-4-2026)).
-- **Dry run first.** Each step is a command (`subnames`, `erc8004`, `standards`, `delegate`, `agent-record`) that simulates its transactions against Sepolia (`eth_simulateV1`), shows every record before and after, and only broadcasts with `--send`. Re-running any of them now finds nothing to send.
+- **Enhanced Access Control.** The owner granted the buyer agent's address the right to set only `xyz.invoka.last-purchase` (`grantSetterRoles`). The agent writes its last purchase with its own key: from the CLI, from the web app's `recordPurchaseOnEns`, and automatically after a paid A2A run. `pnpm delegate` simulates the agent trying to change a price or a description: both revert with `EACUnauthorizedAccountRoles`. `verify` checks that the recorded purchase is a real USDC transfer on Base Sepolia, at the price and payee on ENS.
+- **A2A.** Each service serves an A2A 1.0 Agent Card at `/services/{label}/.well-known/agent-card.json` and a JSON-RPC endpoint at `/services/{label}/a2a`. Over A2A a client can get a quote, run the service, and pay with x402 (the A2A x402 extension), through the same verify, run, settle path as the HTTP API. `pnpm a2a-call <name>` is an A2A client that finds the card through `agent-endpoint[a2a]` on ENS, checks the payment request against the ENS price and payee, and pays. Each service's ERC-8004 file lists the same card.
+- **Dry run first.** Each step is a command (`subnames`, `erc8004`, `standards`, `delegate`, `agent-record`, `user-agents`) that simulates its transactions against Sepolia (`eth_simulateV1`), shows every record before and after, and only broadcasts with `--send`. Re-running any of them now finds nothing to send.
 
-All transactions (also in [ens/deployments/sepolia.json](../ens/deployments/sepolia.json)):
+All transactions (also in [ens/deployments/sepolia.json](../ens/deployments/sepolia.json)), December 5, 2026:
 
 | # | Step | Transaction |
 | --- | --- | --- |
-| 1 | Deploy the subname registry `0x4e4D…AE6c` (owner gets all roles) | [0x6d91085c…](https://sepolia.etherscan.io/tx/0x6d91085ce0a9d8606457efea7f3d31147ff573ba258a163d0f4d9f60281e3a5c) |
-| 2 | Register `gcms-profile.labagents.eth` | [0x7c42e7c6…](https://sepolia.etherscan.io/tx/0x7c42e7c6baa2e9da4b03af8461260ae2172af0b2e0b4dc0d6b24f36f7feb9c09) |
-| 3 | Register `gcms-identify.labagents.eth` | [0x5fd6073a…](https://sepolia.etherscan.io/tx/0x5fd6073aa154bcefe4329daf70f28171f77ebe524df863c7c07fe8a861bc965e) |
-| 4 | Register `gcms-compare.labagents.eth` | [0x5bc48b93…](https://sepolia.etherscan.io/tx/0x5bc48b93cc171f47838811387156d58f43c8b071a2275252be97652a55338e46) |
-| 5 | Register `concierge.labagents.eth`, owned by the agent's wallet | [0x41ebd210…](https://sepolia.etherscan.io/tx/0x41ebd210a60bce3f54bd8225dc32b678e36a854fba44312fed4de98ca53bbe26) |
-| 6 | Set the registry's parent to `labagents.eth` | [0x2c7adbaa…](https://sepolia.etherscan.io/tx/0x2c7adbaa54333156e752d46bbdbb732c4c41fb0cef78c1f7ff8bf86aa832c799) |
-| 7 | Point `labagents.eth` at the subname registry | [0x39e2f276…](https://sepolia.etherscan.io/tx/0x39e2f2762b6695e958466700a2a74cbf46e9a6c1f9591cb3ade0347a6688542d) |
-| 8 | ERC-8004: `gcms-profile` is agent #11577 | [0xb0649077…](https://sepolia.etherscan.io/tx/0xb0649077e4cf68357b0dc4f578e4339bb531e0d15d43a71468fab2dd00d03d1d) |
-| 9 | ERC-8004: `gcms-identify` is agent #11578 | [0x9d35885f…](https://sepolia.etherscan.io/tx/0x9d35885f705b837808325595fb9f108b7d35442983649cd255755ec870ef8457) |
-| 10 | ERC-8004: `gcms-compare` is agent #11579 | [0xde5fd6c7…](https://sepolia.etherscan.io/tx/0xde5fd6c75b75893dd5e341a378bb6e3f78e15650a63a638ba5b9b3cbadd20474) |
-| 11 | ERC-8004: `concierge` is agent #11580 | [0x497a084e…](https://sepolia.etherscan.io/tx/0x497a084e9d48e53a5b443149c55149abaee454ea77fa52edca5b88373b0625a6) |
-| 12 | ERC-8004: agent #11580's wallet is `0xa888…8A94`, signed by that wallet | [0x798794f4…](https://sepolia.etherscan.io/tx/0x798794f457e299feeb5fda95289dfbf16faa5e794e890989ab31381776dd2e9d) |
-| 13 | 10 new records: ENSIP-25 links, ENSIP-31 preferences, Base Sepolia addresses | [0x89a2f2fe…](https://sepolia.etherscan.io/tx/0x89a2f2fe136536ffe00a1c1e4340a16b245b5e4f2e9df18fd487e443b13a1e5f) |
-| 14 | Let the agent's key set only `xyz.invoka.last-purchase` | [0x6ec58da0…](https://sepolia.etherscan.io/tx/0x6ec58da05260738c88b6220d51290a3fe958f6510024f8d6b539b256775ff175) |
-| 15 | 0.0005 SepoliaETH to the agent for its own gas | [0x990f6b57…](https://sepolia.etherscan.io/tx/0x990f6b57cc3c2678f628bf28d9e98ab16dae0180a8dd10c9fe8c8ee0e452993f) |
-| 16 | The agent records its `gcms-compare` purchase (CLI, agent's key) | [0x407a100e…](https://sepolia.etherscan.io/tx/0x407a100ef81abbd2e1a0c4c915f1419ac31b36d71b13d18a853c4d89029cf5f4) |
-| 17 | The agent records its `gcms-identify` purchase (web app helper, agent's key) | [0x28403d0c…](https://sepolia.etherscan.io/tx/0x28403d0c395601ab6638821fc6b3c9410497a6ea9788230f6a8e83eda94fe69f) |
-| 18 | `agent-endpoint[a2a]` and the new code hash on the 3 services (one resolver `multicall`) | [0xa07ad6d7…](https://sepolia.etherscan.io/tx/0xa07ad6d771ffb91a35db043ba63a1f345fcbb8e07466cb9751497ef5d125c7e8) |
-| 19 | ERC-8004: agent #11577's file lists its A2A card | [0x05c0691e…](https://sepolia.etherscan.io/tx/0x05c0691e4dea3f56d4bfe643296e4cd4a0d0a2bacc07a40c1fd0e8709600d18b) |
-| 20 | ERC-8004: agent #11578's file lists its A2A card | [0x6a32b831…](https://sepolia.etherscan.io/tx/0x6a32b831d0887f56544259a34c9c0dcca9b99269754774b713feaa4c2ee86c49) |
-| 21 | ERC-8004: agent #11579's file lists its A2A card | [0xd348950b…](https://sepolia.etherscan.io/tx/0xd348950bb1f701c95b9da9bb973273745f9f278c16bc0b855f7ef69636ea2603) |
-| 22 | After a paid A2A run, the agent records its `gcms-profile` purchase (A2A client, agent's key) | [0xb87b49a4…](https://sepolia.etherscan.io/tx/0xb87b49a45ff3fa23003cf60be43f0acf78db8f54fa315d725e7508f12c5eb4d1) |
+| 1 | Deploy `invoka.eth`'s Permissioned Resolver `0x4B56…1Fdf` | [0x2070394f…](https://sepolia.etherscan.io/tx/0x2070394ff894d572548eacb91e01305a6652c807cc802772baffa32570f7742b) |
+| 2 | Set it as `invoka.eth`'s resolver | [0x0faa59d4…](https://sepolia.etherscan.io/tx/0x0faa59d4005d9c12c5c8e66015fc9b49f0c964cc5b57d7193ca639c75ac99e97) |
+| 3–5 | 59 records: the parent, the 4 services, the buyer agent (3 resolver `multicall`s) | [0xd12ff154…](https://sepolia.etherscan.io/tx/0xd12ff1546d62eb0f2e3e112020bae74c55cbde910e3f6b116df757ef68b51d0e), [0xf92cef46…](https://sepolia.etherscan.io/tx/0xf92cef464e97389ca59dd0ee038e60233421f6e6dc595a10994427f8346c7867), [0x43fea431…](https://sepolia.etherscan.io/tx/0x43fea431bf3b61a8d550deb90294828b6e8fc84ca7b77358fd3e34159cf54f42) |
+| 6 | Deploy the subname registry `0xBb4a…23ce` (owner gets all roles) | [0xdf71775a…](https://sepolia.etherscan.io/tx/0xdf71775ac4359eba26d9472f45efc0b4a1469263574babd02eb160a39f300d53) |
+| 7 | Register `gcms-profile.invoka.eth` | [0x901ed8eb…](https://sepolia.etherscan.io/tx/0x901ed8ebc3a2535562a8b7fe1d3223d042868ecd2801f7b7f749ad6c1600c524) |
+| 8 | Register `gcms-identify.invoka.eth` | [0xdf918da9…](https://sepolia.etherscan.io/tx/0xdf918da9e3ec0193493d961ea9df8494b4ea2ab4047cadf8b32e8b0f13697f8a) |
+| 9 | Register `gcms-compare.invoka.eth` | [0x2b418344…](https://sepolia.etherscan.io/tx/0x2b4183442ee1a2ce32f5dfe2b1d06c69892fc04a154de8800e9227824c4335f4) |
+| 10 | Register `ld50-fit.invoka.eth` | [0x6398a856…](https://sepolia.etherscan.io/tx/0x6398a856cb1a2fd9a6865339c4f74efe9459f44d03b688ac53edc6b0ecc1efda) |
+| 11 | Register `concierge.invoka.eth`, owned by the agent's wallet | [0x661ea39e…](https://sepolia.etherscan.io/tx/0x661ea39e9da77dd73026c4606ce326151e60522c3ffcd3b242ba10b96a090bf2) |
+| 12 | Set the registry's parent to `invoka.eth` | [0x31517ecc…](https://sepolia.etherscan.io/tx/0x31517ecc914e8f0d105b1eb6e57be829da704955b043879c9689cb1932b57c30) |
+| 13 | Point `invoka.eth` at the subname registry | [0x46629456…](https://sepolia.etherscan.io/tx/0x46629456e82370c7b28df0f00a89391b5543affef64aa450baf9485d72e8201e) |
+| 14 | ERC-8004: agent #11577's file now names `gcms-profile.invoka.eth` | [0x6041d627…](https://sepolia.etherscan.io/tx/0x6041d6274b2dc7aa9795013ab3cfb773b07634d7dd72c87c2f5eb67948e12fd9) |
+| 15 | ERC-8004: agent #11578 → `gcms-identify.invoka.eth` | [0xfdcf70a9…](https://sepolia.etherscan.io/tx/0xfdcf70a920fad01113d93aa7d1c68b3972d000cca32637174d043649aebb4584) |
+| 16 | ERC-8004: agent #11579 → `gcms-compare.invoka.eth` | [0x9578157f…](https://sepolia.etherscan.io/tx/0x9578157f165d423f6bc714630c6dc8a97ccd1f8ebf416ee2a4250b26925c5d25) |
+| 17 | ERC-8004: register `ld50-fit.invoka.eth` (another registration landed first, so it got #11675, not the predicted #11674) | [0xf2f1f840…](https://sepolia.etherscan.io/tx/0xf2f1f84082c3a6a8c695a2af06a55aebff315f5a1430fb13bc2295cc12956fec) |
+| 18 | ERC-8004: agent #11580 → `concierge.invoka.eth` | [0x25e7e4ee…](https://sepolia.etherscan.io/tx/0x25e7e4ee060555b36c3cd0047a62732fadf544fa3968a933541d3461c7b6eb62) |
+| 19 | ERC-8004: agent #11675's file fixed to its real id | [0xa7ccd148…](https://sepolia.etherscan.io/tx/0xa7ccd148e4e8ee05da8917aadf1c7e64c5f7b278ac6e8fe51a8b93e047fa9908) |
+| 20 | 13 new records: ENSIP-25 links, ENSIP-31 preferences, Base Sepolia addresses | [0x69a820c4…](https://sepolia.etherscan.io/tx/0x69a820c4d1296318247c1f2540916c04fc0cbc5acf1b590c262915c996c50ec1) |
+| 21 | Let the agent's key set only `xyz.invoka.last-purchase` | [0xd24ffd3e…](https://sepolia.etherscan.io/tx/0xd24ffd3e8daff6b0d03717c20b11e3c4a3dfb8e03e080a38df4d46fb650a047c) |
+| 22–25 | `agents.invoka.eth`: its registry `0xFCaa…5C28`, the name, the registry's parent, a description (see [Your own agent](#your-own-agent)) | [registry](https://sepolia.etherscan.io/tx/0x6b0914f0ed51edc9b205c66e7bcd36607b8a9bacc1281bed1c2dbdcd30e19945), [name](https://sepolia.etherscan.io/tx/0xf19ec25b0c7fbff70c6c1b56dfd75c481cd73b5e5d842d82f8da671862916bd9), [parent](https://sepolia.etherscan.io/tx/0x889621e16d8402e5ca9059e903fc46a7031d21b50441199f8ea03b787d7f4b7b), [description](https://sepolia.etherscan.io/tx/0x64443777fde8a49e4d74851f7c294f024d67092dcc7be5218a8b82e8369e519f) |
 
-The payments behind 16, 17 and 22 are x402 USDC transfers on Base Sepolia: [gcms-compare](https://sepolia.basescan.org/tx/0xe6929649383d8ec102bc196d967dd68343ae33c37adbc8b42c0cc411ef2d2e44), [gcms-identify](https://sepolia.basescan.org/tx/0x273a874c8e3c315464dfb199ce9a1d778114c224657b828bfaf13cd8cdfb205c) and [gcms-profile over A2A](https://sepolia.basescan.org/tx/0x98e503179461876253d294a2eecdecc0a4e9929bf73189836cd11065b0c8ea61) ([report](https://invoka-iota.vercel.app/reports/c51411953eb64e1e)). Details and limits are in [docs/ens-agents.md](ens-agents.md).
+Before `invoka.eth` was registered, the same commands ran on a test parent name on December 4, including three paid runs recorded by the agent on ENS: x402 USDC transfers on Base Sepolia for [gcms-compare](https://sepolia.basescan.org/tx/0xe6929649383d8ec102bc196d967dd68343ae33c37adbc8b42c0cc411ef2d2e44), [gcms-identify](https://sepolia.basescan.org/tx/0x273a874c8e3c315464dfb199ce9a1d778114c224657b828bfaf13cd8cdfb205c) and [gcms-profile over A2A](https://sepolia.basescan.org/tx/0x98e503179461876253d294a2eecdecc0a4e9929bf73189836cd11065b0c8ea61) ([report](https://invoka-iota.vercel.app/reports/c51411953eb64e1e)). That log is kept as history in [ens/deployments/sepolia-labagents.json](../ens/deployments/sepolia-labagents.json). Details and limits are in [docs/ens-agents.md](ens-agents.md).
 
 ## Your own agent
 
-By default one house agent, `concierge.labagents.eth`, pays for everyone. With `USER_AGENTS=1`, a signed-in user can create their own buyer agent from the "Your buyer agent" card in `/app`:
+By default one house agent, `concierge.invoka.eth`, pays for everyone. With `USER_AGENTS=1`, a signed-in user can create their own buyer agent from the "Your buyer agent" card in `/app`:
 
 1. Pick a name, for example `my-lab`, and a limit per run (0.50, 1.00 or 2.00 USDC). The card checks on ENS that the name is free.
-2. The server makes a new wallet for the agent and registers **`my-lab.agents.labagents.eth`**. The name is owned by the user's wallet. It resolves to the agent's wallet and holds the limit (`xyz.invoka.max-per-run`) and the ENSIP-31 payment preference.
+2. The server makes a new wallet for the agent and registers **`my-lab.agents.invoka.eth`**. The name is owned by the user's wallet. It resolves to the agent's wallet and holds the limit (`xyz.invoka.max-per-run`) and the ENSIP-31 payment preference.
 3. The user funds the agent's address with test USDC on Base Sepolia ([Circle faucet](https://faucet.circle.com)), plus a little ETH only if they want it to buy USDC on Uniswap first.
 4. From then on, the user's runs are paid by their own agent, never above its limit. After each paid run the agent writes the purchase to its own name with its own key.
 5. **Withdraw** sends all its USDC and ETH back to the user's wallet.
 
 How it stays safe:
 
-- `agents.labagents.eth` has its own subname registry. The server's registrar wallet may only register new names there. It holds no role on `labagents.eth`'s registry or resolver, so it can never change the services (`gcms-*`) or the house agent. A simulated attempt reverts.
+- `agents.invoka.eth` has its own subname registry ([`0xFCaa6D66a293Fc19041d4E0B7BC452B983185C28`](https://sepolia.etherscan.io/address/0xFCaa6D66a293Fc19041d4E0B7BC452B983185C28)). The server's registrar wallet may only register new names there. It holds no role on `invoka.eth`'s registry or resolver, so it can never change the services or the house agent. A simulated attempt reverts.
 - Each agent name has its own resolver. The user's wallet holds every role on it. The agent's key may set only `xyz.invoka.last-purchase`, and only on its own name, because the resolver serves only that name. The registrar keeps no role on it.
 - The agent's key is made on the server and stored encrypted (AES-256-GCM with `AGENT_KEYS_SECRET`) in the app's private Blob store. It is never logged and no API returns it. One agent per wallet.
 - Users without their own agent keep using the house agent. With `USER_AGENTS` unset, the app behaves exactly as before.
 
-Proof on Sepolia and Base Sepolia (December 4, 2026), through the local app with a throwaway wallet that signed in like a browser:
-
-| Step | Transaction |
-| --- | --- |
-| Create `agents.labagents.eth`, its registry `0xC28c…5eFc`, the registrar's role (owner, 5 txs) | [registry](https://sepolia.etherscan.io/tx/0x8dedb91aff97e20fa84c21fb10e9e0a4c143823f3b690fc351bd96ee0a245a47), [name](https://sepolia.etherscan.io/tx/0xd2956619a398c642173f87ccab84382d9d23e7872c739eedaa76883add674f75), [parent](https://sepolia.etherscan.io/tx/0x38a330e63d86d0204542210a2f688380e217148164a82125414129f67bd9b602), [description](https://sepolia.etherscan.io/tx/0x3e903c5e8c45b0e886870418ae42b6590d3eb6a96ef5636dfc19ee9510b4a7e6), [registrar gas](https://sepolia.etherscan.io/tx/0x6524ee83f173f0cc20ce3b21a866b817fa6de0b0d795ca2d30a6780fef595bcf) |
-| `POST /api/agents` creates `e2e-lab.agents.labagents.eth`: its resolver, the name, Sepolia gas for the agent | [resolver](https://sepolia.etherscan.io/tx/0x567521a9cd8cd9989428fc894e91d8361938597594b385f98f9f2c8f5b67d76e), [name](https://sepolia.etherscan.io/tx/0xf3192de8cc5726deda37ecc35f46cfa76fd90a0c87d7feb8df02c21bb4a49165), [gas](https://sepolia.etherscan.io/tx/0xb07ab37d2ad91d9f3c12dc7efb622f5703e126040d5c4112cdf21d81f85b279a) |
-| Fund the agent: 1 USDC and 0.0005 ETH | [USDC](https://sepolia.basescan.org/tx/0xd20979d097dc0eac745588f0bd96d91efbb202494996069795249225f2e06800), [ETH](https://sepolia.basescan.org/tx/0x023ac23b9e93312b029a27eca95ddec683c07bac728b7210596be0e3a4844d33) |
-| One paid `gcms-profile` run: 0.50 USDC from the user's agent to the payee | [settlement](https://sepolia.basescan.org/tx/0xa6bf32995c89ea0bb5337e1eaf60bb331af962846b51862a0b24d32465e8d33b) |
-| The agent records the purchase on `e2e-lab.agents.labagents.eth` with its own key | [record](https://sepolia.etherscan.io/tx/0xa66aa0e498c3059c161a5bed16d7b9fd157e30f1b49d12027b7185e1c8bda0a4) |
-| Withdraw: 0.50 USDC and the ETH back to the user's wallet | [USDC](https://sepolia.basescan.org/tx/0x88271e71cdfbd18f7e727a79908878d9ee7fba1a3e620d41505d47d0eb222795), [ETH](https://sepolia.basescan.org/tx/0x2b8c7bb4ef2e5f50577f806f0aa43e2ca0451b6d9fae2fa512d41b2bd646dc50) |
+The whole flow (sign in, create the name, fund, one paid `gcms-profile` run, the agent's own record, withdraw) was tested end to end on December 4 through the local app with a throwaway wallet, under the earlier test parent name: the 0.50 USDC [settlement](https://sepolia.basescan.org/tx/0xa6bf32995c89ea0bb5337e1eaf60bb331af962846b51862a0b24d32465e8d33b) and the [withdrawal](https://sepolia.basescan.org/tx/0x88271e71cdfbd18f7e727a79908878d9ee7fba1a3e620d41505d47d0eb222795) are on Base Sepolia. On `invoka.eth` the namespace is live (transactions 22 to 25 above); no user agent has been created under it yet. `web/scripts/user-agent-e2e.mjs` repeats the test.
 
 Details, the access-control checks and the limits are in [docs/ens-agents.md](ens-agents.md#per-user-agents).
 
