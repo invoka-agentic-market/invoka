@@ -202,6 +202,46 @@
       "url": "https://sepolia.etherscan.io/tx/0x64443777fde8a49e4d74851f7c294f024d67092dcc7be5218a8b82e8369e519f",
       "block": "12274233",
       "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:12:26.501Z",
+      "step": "third-party services under market.invoka.eth: deploy market.invoka.eth's subname registry 0x5E2c48AE7929d4eE541720803477A6Cf48C2DE9b (0x3bcb88c92F45035b401F592534f766E7aEdD3535 gets all roles, the registrar 0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC only ROLE_REGISTRAR)",
+      "hash": "0xe0581564bda396be61e553fddd767a72ad996b6e57e0f8a1de5725570c96e375",
+      "url": "https://sepolia.etherscan.io/tx/0xe0581564bda396be61e553fddd767a72ad996b6e57e0f8a1de5725570c96e375",
+      "block": "12274271",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:12:44.153Z",
+      "step": "third-party services under market.invoka.eth: deploy market.invoka.eth's own resolver 0xab5b0DF9A9Db8312E08Bc5E7A6FcabBF144fC4c7 (owner 0x3bcb88c92F45035b401F592534f766E7aEdD3535; the registrar may set only xyz.invoka.services)",
+      "hash": "0xec1527a8c4888caa148693a55f6b340d4c6ddcc5981cafea9c1b9f8cc9cef8bf",
+      "url": "https://sepolia.etherscan.io/tx/0xec1527a8c4888caa148693a55f6b340d4c6ddcc5981cafea9c1b9f8cc9cef8bf",
+      "block": "12274272",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:12:53.221Z",
+      "step": "third-party services under market.invoka.eth: register market.invoka.eth: owner 0x3bcb88c92F45035b401F592534f766E7aEdD3535, subregistry 0x5E2c48AE7929d4eE541720803477A6Cf48C2DE9b, resolver 0xab5b0DF9A9Db8312E08Bc5E7A6FcabBF144fC4c7, expires with invoka.eth",
+      "hash": "0xd9bbd305451ad60987b36913f59a03e76bde9dee4f4f52004bef5e54e2d526fb",
+      "url": "https://sepolia.etherscan.io/tx/0xd9bbd305451ad60987b36913f59a03e76bde9dee4f4f52004bef5e54e2d526fb",
+      "block": "12274273",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:13:06.603Z",
+      "step": "third-party services under market.invoka.eth: set 0x5E2c48AE7929d4eE541720803477A6Cf48C2DE9b's parent to market.invoka.eth",
+      "hash": "0x76841e2fca6ef2d2c6e79436a4ff8da10b1f295ee603ac74e14aebcfb850ec7f",
+      "url": "https://sepolia.etherscan.io/tx/0x76841e2fca6ef2d2c6e79436a4ff8da10b1f295ee603ac74e14aebcfb850ec7f",
+      "block": "12274274",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:13:15.672Z",
+      "step": "third-party services under market.invoka.eth: point invoka.eth at the market: xyz.invoka.market = market.invoka.eth",
+      "hash": "0x35d1caedd20fc78e3be4c39b63948a13c8b2625e27575726a435d13663fc2725",
+      "url": "https://sepolia.etherscan.io/tx/0x35d1caedd20fc78e3be4c39b63948a13c8b2625e27575726a435d13663fc2725",
+      "block": "12274275",
+      "status": "success"
     }
   ],
   "erc8004": {
@@ -220,5 +260,12 @@
     "registry": "0xFCaa6D66a293Fc19041d4E0B7BC452B983185C28",
     "registrar": "0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC",
     "agents": {}
+  },
+  "market": {
+    "namespace": "market.invoka.eth",
+    "registry": "0x5E2c48AE7929d4eE541720803477A6Cf48C2DE9b",
+    "resolver": "0xab5b0DF9A9Db8312E08Bc5E7A6FcabBF144fC4c7",
+    "registrar": "0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC",
+    "sellers": {}
   }
 }
