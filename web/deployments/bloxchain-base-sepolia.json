@@ -96,7 +96,7 @@
     },
     {
       "step": "request",
-      "what": "ALLOWED: the agent (concierge.labagents.eth) requests a 0.0003 ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner",
+      "what": "ALLOWED: the agent (concierge.invoka.eth) requests a 0.0003 ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner",
       "chainId": 84532,
       "hash": "0x931316281ef7b44cf4b3778a507d2435f9850eae39895089fa6e6d7c4182fac3",
       "from": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",
@@ -156,7 +156,7 @@
     },
     {
       "step": "request-extra",
-      "what": "ALLOWED: the agent (concierge.labagents.eth) requests a 0.0003 ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner",
+      "what": "ALLOWED: the agent (concierge.invoka.eth) requests a 0.0003 ETH top-up to itself with executeWithTimeLock (native transfer); queued for the owner",
       "chainId": 84532,
       "hash": "0xf923947eca976f1169457edba824453f9167a73bb89f01aed369e28775d830c1",
       "from": "0xa888841a5eF670Fe103BD050a6386800daAA8A94",

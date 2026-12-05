@@ -22,7 +22,7 @@ The public Next.js routes are [the sponsor page](https://invoka-iota.vercel.app/
 
 | Owner | Branch and files | Handoff |
 | --- | --- | --- |
-| ENS and scientific demo | Branch from `master`. Own `ens/`, the sample walkthrough and ENS setup. | Confirm the ENS owner, register `gcms-profile.labagents.eth`, run the production record diff and have the owner sign. Verify name-only discovery and send the resolver transaction and sample report URLs. |
+| ENS and scientific demo | Branch from `master`. Own `ens/`, the sample walkthrough and ENS setup. | Confirm the ENS owner, register `gcms-profile.invoka.eth`, run the production record diff and have the owner sign. Verify name-only discovery and send the resolver transaction and sample report URLs. |
 | Sponsored purchasing | Branch from `master`. Own `web/src/lib/sponsor-*.ts`, `web/src/lib/swap.ts`, `web/src/lib/particle.ts`, `web/scripts/particle-*.mjs` and the sponsor page/API. | Mint/configure a funded demo account via an operator, verify both transactions, publish evidence vars and prepare the two sponsor submissions. |
 | Release | One owner manages `vercel.json`, environment variables and deployment. | Deploy preview, verify both public paths and sponsor status, deploy production, update the runbook and record the commit for judges. |
 

@@ -183,8 +183,20 @@ export interface Deployment {
 }
 
 export function loadDeployment(parent: string): Deployment {
-  if (existsSync(LOG_FILE)) return JSON.parse(readFileSync(LOG_FILE, "utf8")) as Deployment;
-  return { chainId: chain.id, parent, txs: [] };
+  if (!existsSync(LOG_FILE)) return { chainId: chain.id, parent, txs: [] };
+  const d = JSON.parse(readFileSync(LOG_FILE, "utf8")) as Deployment;
+  // One log per parent name: never mix another parent's registry, agent ids or transactions.
+  if (d.parent !== parent) {
+    throw new Error(`${LOG_FILE} belongs to ${d.parent}, not ${parent}. Move it aside (e.g. deployments/sepolia-${d.parent.split(".")[0]}.json) to start a log for ${parent}.`);
+  }
+  return d;
+}
+
+/** Log one transaction sent outside a plan (setup-resolver, publish-records). */
+export function logTx(parent: string, step: string, hash: string, block: bigint, status: string): void {
+  const d = loadDeployment(parent);
+  d.txs.push({ at: new Date().toISOString(), step, hash, url: explorerTx(hash), block: block.toString(), status });
+  saveDeployment(d);
 }
 
 export function saveDeployment(d: Deployment): void {

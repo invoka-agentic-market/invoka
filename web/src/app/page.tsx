@@ -7,7 +7,7 @@ const STEPS = [
     title: "Find",
     tech: "ENS",
     tone: "text-sky-300 border-sky-800 bg-sky-500/10",
-    text: "Every analysis has its own name, like gcms-profile.labagents.eth. Your agent reads the price, the payee and the code fingerprint from it, and checks them before paying.",
+    text: "Every analysis has its own name, like gcms-profile.invoka.eth. Your agent reads the price, the payee and the code fingerprint from it, and checks them before paying.",
   },
   {
     n: "2",

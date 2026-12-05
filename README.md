@@ -16,17 +16,17 @@ hash, so the same machinery works for any analysis someone will pay for, one run
 
 ## Services
 
-Published on `labagents.eth` while `invoka.eth` is being registered. The parent name is
-configurable, not hardcoded.
+Published under [`invoka.eth`](https://sepolia.app.ens.domains/invoka.eth) on Sepolia (ENSv2). The parent
+name is configurable, not hardcoded.
 
 | ENS name | What it does | Files | Price |
 | --- | --- | --- | --- |
-| `gcms-profile.labagents.eth` | Finds and integrates chromatographic peaks; returns a peak table | 1 | 0.50 USDC |
-| `gcms-identify.labagents.eth` | Peaks plus compound identification from an offline spectral library, with PubChem names | 1 | 1.00 USDC |
-| `gcms-compare.labagents.eth` | Compares runs: alignment, correlation, matched peaks, PCA, verdict | 2–10 | 1.00 USDC |
-| `ld50-fit.labagents.eth` | Dose-response curve from counted outcomes: LD50/LC50 with a 95% confidence interval | 1–6 | 0.50 USDC |
+| `gcms-profile.invoka.eth` | Finds and integrates chromatographic peaks; returns a peak table | 1 | 0.50 USDC |
+| `gcms-identify.invoka.eth` | Peaks plus compound identification from an offline spectral library, with PubChem names | 1 | 1.00 USDC |
+| `gcms-compare.invoka.eth` | Compares runs: alignment, correlation, matched peaks, PCA, verdict | 2–10 | 1.00 USDC |
+| `ld50-fit.invoka.eth` | Dose-response curve from counted outcomes: LD50/LC50 with a 95% confidence interval | 1–6 | 0.50 USDC |
 
-Buyer agent: `concierge.labagents.eth`.
+Buyer agent: `concierge.invoka.eth`.
 
 ## What is built
 
@@ -43,7 +43,7 @@ Buyer agent: `concierge.labagents.eth`.
 - **Governance with Bloxchain.** The budget sits in a governed account. The agent's role
   can only request a time-locked ETH top-up; it cannot move money, and cannot approve its
   own request. The owner approves with one signature on the Approvals page.
-- **Your own agent.** Each user can create an agent under `agents.labagents.eth`, owned by
+- **Your own agent.** Each user can create an agent under `agents.invoka.eth`, owned by
   their wallet, with its own spending limit. It pays, records its purchases on its own ENS
   name, and can be withdrawn from at any time.
 - **Agent-to-agent access.** Every service is also an MCP tool and an A2A agent card, so an

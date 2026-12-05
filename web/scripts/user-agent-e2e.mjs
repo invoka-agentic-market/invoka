@@ -13,7 +13,7 @@
 //   fund [--usdc 1] [--eth 0.0005] [--send]
 //                        the house agent (AGENT_PRIVATE_KEY, from the environment) sends test USDC and ETH
 //                        on Base Sepolia to the user's agent. Simulates unless --send.
-//   run [--service gcms-profile.labagents.eth]   one paid run with the bundled synthetic sample
+//   run [--service gcms-profile.invoka.eth]   one paid run with the bundled synthetic sample
 //   withdraw             POST /api/agents/me/withdraw
 //
 // Keys are never printed. PATH holds the throwaway key and the session cookie: keep it out of git.
@@ -144,7 +144,7 @@ switch (step) {
     break;
   }
   case "run": {
-    const service = opt("--service", "gcms-profile.labagents.eth");
+    const service = opt("--service", "gcms-profile.invoka.eth");
     const sample = new URL("../../api/app/fixtures/invoka-synthetic.mzML.gz", import.meta.url);
     const form = new FormData();
     form.append("files", new Blob([readFileSync(sample)]), "invoka-synthetic.mzML.gz");
