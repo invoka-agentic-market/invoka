@@ -274,6 +274,14 @@
       "url": "https://sepolia.etherscan.io/tx/0x8237283a30145cfd49a9e1aeffc01569471be92bbbc89d3810ab71d4706117a4",
       "block": "12274296",
       "status": "success"
+    },
+    {
+      "at": "2026-12-05T06:32:16.196Z",
+      "step": "publish-records: resolver multicall, 5 records",
+      "hash": "0x8c6ac860468f1cde4eefc7af18493dcebb81726ad0ea0816ba74524214b60674",
+      "url": "https://sepolia.etherscan.io/tx/0x8c6ac860468f1cde4eefc7af18493dcebb81726ad0ea0816ba74524214b60674",
+      "block": "12274358",
+      "status": "success"
     }
   ],
   "erc8004": {
