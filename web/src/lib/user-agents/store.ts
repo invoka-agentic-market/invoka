@@ -2,7 +2,7 @@
  * Where each user's agent lives: one JSON record per wallet, holding the agent's key encrypted
  * with AES-256-GCM under AGENT_KEYS_SECRET. Server-only.
  *
- * - On Vercel (BLOB_READ_WRITE_TOKEN set): the app's private Blob store,
+ * - On Vercel (a connected Blob store, BLOB_STORE_ID, or BLOB_READ_WRITE_TOKEN): the app's private Blob store,
  *   invoka-agents/<environment>/<wallet>.json.
  * - Locally without Blob: web/.user-agents/<wallet>.json (git-ignored, mode 600).
  *
@@ -35,7 +35,9 @@ export interface AgentRecord {
 }
 
 export const storageMode = (): "blob" | "local" | null => {
-  if (BLOB_TOKEN) return "blob";
+  // A read-write token, or (on Vercel) the connected store's id with Vercel's OIDC token, which
+  // @vercel/blob picks up by itself when no token is passed.
+  if (BLOB_TOKEN || (process.env.VERCEL === "1" && process.env.BLOB_STORE_ID)) return "blob";
   // Vercel's file system is read-only: without Blob there is nowhere safe to keep keys.
   return process.env.VERCEL === "1" ? null : "local";
 };
@@ -117,5 +119,5 @@ export async function saveAgentRecord(record: AgentRecord, create = false): Prom
     await writeFile(localPath(w), body, { mode: 0o600, flag: create ? "wx" : "w" });
     return;
   }
-  throw new Error("No storage for agent keys (set BLOB_READ_WRITE_TOKEN).");
+  throw new Error("No storage for agent keys (connect a Blob store: BLOB_STORE_ID, or set BLOB_READ_WRITE_TOKEN).");
 }
