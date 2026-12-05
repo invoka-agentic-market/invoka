@@ -43,7 +43,9 @@ form, or the listing is refused: the buyer agent makes the same comparison befor
 so a mismatch would list a service no agent will pay.
 
 **Code hashes.** For first-party services the app compares the hash on ENS with the code that
-runs. A seller's hash is only their claim, and the app labels it "self-declared".
+runs. A seller's hash is only their claim, and the app labels it "self-declared". In the buyer
+agent's four checks, the code check passes for a declared hash (or none), but if the service itself
+reports a different hash from the one on its name, the agent refuses to pay.
 
 ## Example seller: ens-profile
 

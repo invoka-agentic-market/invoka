@@ -4,7 +4,7 @@ Everything in detail: how each analysis works, every on-chain transaction, the E
 records, the API, and the known limits. For a short overview, start at the
 [README](../README.md).
 
-**Call any service by its ENS name.**
+**Agents that check what they buy before they pay.** Every service is an ENS name; the buyer agent pays only when the service matches it.
 
 The [Vercel deployment runbook](deployment.md) covers the public synthetic sample, Preview and Production checks, and the ENS publishing handoff. See [AGENTS.md](../AGENTS.md) for repository ownership and verification.
 
@@ -20,17 +20,18 @@ Every service has its own ENS name, for example `gcms-profile.invoka.eth`.
 The name's records say what the service does, where to call it, which code it runs and where its past reports are.
 A person (through the web app) or an AI agent (through MCP) only needs the name: everything else is read from ENS.
 Agents pay each other with **x402**: a buyer agent with its own ENS name (`concierge.invoka.eth`) finds a service on ENS,
-checks the 402 payment request against the service's ENS records, and signs a USDC payment. No wallet pop-up and no gas.
+runs four checks against the service's ENS records (name, running code hash, 402 terms, its own cap), and only then signs a USDC payment. No wallet pop-up and no gas.
 People sign in with their wallet only so their analyses are kept under their address.
 
-Any service can be published this way. The first ones analyse GC-MS data (`.mzML` files) for phytochemistry, plus a dose-response fit for toxicology.
+Any service can be published this way. Invoka's own services analyse GC-MS data (`.mzML` files) for phytochemistry, fit dose-response tables for toxicology, and explain EVM transactions. Outside sellers list their own services as `<label>.market.invoka.eth` ([docs/market.md](market.md)).
 
-| ENS name | What it does | Files | Price |
+| ENS name | What it does | Input | Price |
 | --- | --- | --- | --- |
 | `gcms-profile.invoka.eth` | Finds and integrates peaks; returns a peak table (retention time, area %) | 1 | 0.50 USDC |
 | `gcms-identify.invoka.eth` | Peaks + compound identification against a local copy of the MoNA GC-MS library, with PubChem names, formulas and structures, and exact-mass candidates for unmatched peaks of high-resolution runs | 1 | 1.00 USDC |
 | `gcms-compare.invoka.eth` | Compares runs: alignment, TIC correlation, matched peaks, PCA, similarity verdict | 2–10 | 1.00 USDC |
-| `ld50-fit.invoka.eth` | Dose-response curve from counted outcomes: LD50/LC50 with a 95% confidence interval | 1–6 | 0.50 USDC |
+| `ld50-fit.invoka.eth` | Dose-response curve from counted outcomes: the 50% dose with a 95% confidence interval (an LD50/LC50 when the counted endpoint is death) | 1–6 tables | 0.50 USDC |
+| `explain-tx.invoka.eth` | Explains one EVM transaction in plain English: who sent what to whom, the decoded call, token transfers, status and fee | a tx hash (+ chain) | 0.05 USDC |
 
 ### How a dose-response run is processed
 
@@ -55,13 +56,37 @@ curve are two separate steps ([api/app/doseresponse.py](../api/app/doseresponse.
 5. **Fit quality.** Pearson chi-square against its degrees of freedom. When the groups scatter more
    than binomial sampling explains, the interval is widened by the heterogeneity factor and uses t
    instead of z (Finney). Flat responses, no partial responses and extrapolated estimates each get a
-   plain warning.
+   plain warning. So does a table without a dose unit in its header, and one whose response column
+   does not say it counts deaths: the 50% dose is an LD50/LC50 only when the endpoint is death in a
+   described study (species, route, exposure time), otherwise an ED50/EC50.
 6. **Comparison.** With more than one file, every sample is fitted separately and reported against the
    first as a potency ratio; an interval that excludes 1 means the samples differ at the 5% level.
 
 Both links are checked against base R's `glm(cbind(dead, total - dead) ~ log10(dose), binomial)`:
 the coefficients, the deviance and the LD50 agree to five decimal places or better
 ([api/tests/test_doseresponse.py](../api/tests/test_doseresponse.py)).
+
+### How an explain-tx run is processed
+
+[api/app/txexplain.py](../api/app/txexplain.py) is deterministic; an AI summary is added on top,
+never instead of it.
+
+1. **Find.** The transaction and its receipt are read over public JSON-RPC (`ETHEREUM_RPC_URL`,
+   `BASE_RPC_URL`, `SEPOLIA_RPC_URL`, `BASE_SEPOLIA_RPC_URL` override the defaults) on the chain the
+   caller names, or on Base Sepolia, Sepolia, Base and Ethereum in turn. A bad or unknown hash fails
+   before anything is charged.
+2. **Decode.** A local ABI table covers ERC-20/721, WETH, EIP-3009 (how x402 payments settle),
+   Uniswap routers, Multicall3 and ENS calls, including calls nested in batches. Unknown selectors
+   fall back to a public signature lookup, marked unverified (`TX_SIGNATURE_LOOKUP=0` turns it off).
+3. **Explain.** Transfer logs become token movements with symbols and decimals read from the token
+   contracts; addresses get their ENS primary names (`TX_ENS_NAMES=0` turns it off). The result is a
+   headline and step-by-step lines: who sent what to whom, the call, status and fee (with the L1 fee
+   on Base).
+4. **Summary.** With an AI provider configured (`TX_AI_SUMMARY=0` turns it off), a short summary is
+   written from that result. If the provider fails, the run still returns the full explanation.
+
+Input is `{"tx_hash": "0x…", "chain": "base-sepolia"}` (chain optional) on `POST /services/explain-tx/run-input`,
+`run_service(..., input=...)` over MCP, or a data part (or just the hash in text) over A2A.
 
 ### How a GC-MS run is processed
 
@@ -174,10 +199,12 @@ Vercel: `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX
 
 ```
                  ENS (Sepolia, ENSv2)
-   invoka.eth                    xyz.invoka.services = gcms-profile,gcms-identify,gcms-compare
+   invoka.eth                    xyz.invoka.services = gcms-profile,gcms-identify,gcms-compare,ld50-fit,explain-tx
    ├─ gcms-profile.invoka.eth    description, agent-context, agent-endpoint[mcp], code hash, reports URL …
-   ├─ gcms-identify.invoka.eth   …
-   └─ gcms-compare.invoka.eth    …
+   ├─ …                          (one name per service)
+   ├─ concierge.invoka.eth       the house buyer agent
+   ├─ agents.invoka.eth          users' own buyer agents: <label>.agents.invoka.eth
+   └─ market.invoka.eth          third-party services: <label>.market.invoka.eth
           ▲  publish (ens/)                     │ read
           │                                     ▼
    ┌──────┴───────┐   run + reports   ┌──────────────────────────┐
@@ -190,12 +217,15 @@ Vercel: `BLOXCHAIN_DEMO_ACCOUNT`, `BLOXCHAIN_ALLOWED_TX`, `BLOXCHAIN_REJECTED_TX
 1. **Publish.** The API knows its services and builds their ENS records (`GET /ens/records`).
    `ens/` writes them on the parent name's resolver, only the records that changed (batched in multicall transactions).
 2. **Find.** A client reads `xyz.invoka.services` on the parent name to list services, then reads each service's records.
-3. **Check.** Before using a service, the client reads its track record (`xyz.invoka.reports`: past runs with input and result hashes)
-   and compares the code hash on ENS (`xyz.invoka.code`) with the one the endpoint reports. A mismatch means the service changed its code without updating its name.
-4. **Pay (x402).** The buyer agent calls the run URL. A paid service answers **HTTP 402** with a `PAYMENT-REQUIRED` header:
-   amount, token, network and the address to pay. The agent pays only if that matches the service's ENS records
-   (`addr`, `xyz.invoka.price`, `xyz.invoka.payment`) and its own spending limit. It then signs an EIP-3009 USDC
-   authorization and retries with a `PAYMENT-SIGNATURE` header.
+3. **Check.** A client can read a service's track record (`xyz.invoka.reports`: past runs with input and result hashes).
+4. **Pay (x402), after four checks.** The buyer agent calls the run URL. A paid service answers **HTTP 402** with a
+   `PAYMENT-REQUIRED` header: amount, token, network and the address to pay. Before signing, the agent checks that
+   (1) the name resolves to a payee, price and token, (2) the code hash on ENS (`xyz.invoka.code`) equals the hash the
+   service reports for its running code, (3) the 402's price, payee, network and token equal the ENS records
+   (`xyz.invoka.price`, `addr`, `xyz.invoka.payment`), and (4) the price is within its cap. Any failure: it signs
+   nothing and shows the ENS value next to the service's value (`web/src/lib/trust.ts`, identical to `ens/src/trust.ts`;
+   the web app, CLI, MCP and A2A all use it). For third-party services the code hash is the seller's declaration.
+   Otherwise it signs an EIP-3009 USDC authorization and retries with a `PAYMENT-SIGNATURE` header.
 5. **Run.** The service verifies the payment with the x402 facilitator, runs the analysis, and only then settles the payment
    on chain (Base Sepolia); a failed run costs nothing. The reply carries a `PAYMENT-RESPONSE` header with the transaction.
    Every run produces a report: payment, input file hashes, code hash, parameters, result hash and a summary.
@@ -225,7 +255,7 @@ ENS names and records live on **Ethereum Sepolia**; payments settle on **Base Se
 | `agent-registration[0x0001000003aa36a7148004a818…][11577]` | `1`: this name is ERC-8004 agent #11577 | identity ([ENSIP-25](https://docs.ens.domains/ensip/25)) |
 | `xyz.invoka.last-purchase` | the buyer agent's latest paid run, written by the agent's own key | track record (Enhanced Access Control) |
 
-The parent name holds `description`, `url`, `agent-endpoint[mcp]`, `xyz.invoka.services` (the list of services) and `xyz.invoka.agents` (the buyer agent).
+The parent name holds `description`, `url`, `agent-endpoint[mcp]`, `xyz.invoka.services` (the list of services), `xyz.invoka.agents` (the buyer agent) and `xyz.invoka.market` (`market.invoka.eth`, where third-party services are listed).
 
 All records are written on the parent's **Permissioned Resolver** (ENSv2). Each agent is also a registered ENSv2 name in the parent's own subname registry, owned by the wallet it resolves to (see [ENSv2 agents: proof for judges](#ensv2-agents-proof-for-judges)).
 
@@ -234,13 +264,14 @@ All records are written on the parent's **Permissioned Resolver** (ENSv2). Each 
 | | |
 | --- | --- |
 | Parent name | [`invoka.eth`](https://sepolia.app.ens.domains/invoka.eth), owner `0x3bcb88c92F45035b401F592534f766E7aEdD3535` |
-| Services | `gcms-profile.invoka.eth`, `gcms-identify.invoka.eth`, `gcms-compare.invoka.eth`, `ld50-fit.invoka.eth` |
+| Services | `gcms-profile.invoka.eth`, `gcms-identify.invoka.eth`, `gcms-compare.invoka.eth`, `ld50-fit.invoka.eth`, `explain-tx.invoka.eth` |
 | Buyer agent | `concierge.invoka.eth` |
 | Users' agents | `<label>.agents.invoka.eth` |
+| Third-party services | `<label>.market.invoka.eth` (registry [`0x5E2c…DE9b`](https://sepolia.etherscan.io/address/0x5E2c48AE7929d4eE541720803477A6Cf48C2DE9b), resolver [`0xab5b…c4c7`](https://sepolia.etherscan.io/address/0xab5b0DF9A9Db8312E08Bc5E7A6FcabBF144fC4c7)) |
 | Subname registry (ENSv2 UserRegistry) | [`0xBb4a72aae6E70C63bd5c273dA1A938e48d2b23ce`](https://sepolia.etherscan.io/address/0xBb4a72aae6E70C63bd5c273dA1A938e48d2b23ce) |
 | Resolver (ENSv2 Permissioned Resolver) | [`0x4B568140aA27D223065e61163f4127F73c9D1Fdf`](https://sepolia.etherscan.io/address/0x4B568140aA27D223065e61163f4127F73c9D1Fdf) (its transactions are the record writes) |
 
-On December 5, 2026 (UTC), `pnpm --dir ens verify` passed every on-chain check (49 of 68): registry, ownership, resolver entries, code hash against this checkout, ERC-8004 links both ways, ENSIP-31 and ENSIP-11 records, and the agent's setter grant. The other checks fetch the live site, which must be redeployed with `ENS_PARENT_NAME=invoka.eth` first, and read the buyer agent's last purchase, which its first paid run on `invoka.eth` writes.
+After the first publish on December 5, 2026 (UTC), `pnpm --dir ens verify` passed every on-chain check: registry, ownership, resolver entries, code hash, ERC-8004 links both ways, ENSIP-31 and ENSIP-11 records, and the agent's setter grant. Its other checks fetch the live site, so rerun it after each deploy: the live site must run the code whose hash is on ENS, with `ENS_PARENT_NAME=invoka.eth`. The buyer agent's last purchase appears after its first paid run under `invoka.eth`.
 
 ## ENSv2 agents: proof for judges
 
@@ -259,6 +290,7 @@ pnpm a2a-call gcms-profile.invoka.eth sample   # find the A2A card on ENS, run t
 | `gcms-identify.invoka.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11578 | USDC on Base Sepolia (x402) |
 | `gcms-compare.invoka.eth` | service, 1.00 USDC | payee `0x3bcb…3535` | #11579 | USDC on Base Sepolia (x402) |
 | `ld50-fit.invoka.eth` | service, 0.50 USDC | payee `0x3bcb…3535` | #11675 | USDC on Base Sepolia (x402) |
+| `explain-tx.invoka.eth` | service, 0.05 USDC | payee `0x3bcb…3535` | #11680 | USDC on Base Sepolia (x402) |
 | `concierge.invoka.eth` | buyer agent | the agent's wallet `0xa888…8A94` | #11580 (agent wallet signed by itself) | pays the services |
 
 What each piece shows:
@@ -294,6 +326,12 @@ All transactions (also in [ens/deployments/sepolia.json](../ens/deployments/sepo
 | 20 | 13 new records: ENSIP-25 links, ENSIP-31 preferences, Base Sepolia addresses | [0x69a820c4…](https://sepolia.etherscan.io/tx/0x69a820c4d1296318247c1f2540916c04fc0cbc5acf1b590c262915c996c50ec1) |
 | 21 | Let the agent's key set only `xyz.invoka.last-purchase` | [0xd24ffd3e…](https://sepolia.etherscan.io/tx/0xd24ffd3e8daff6b0d03717c20b11e3c4a3dfb8e03e080a38df4d46fb650a047c) |
 | 22–25 | `agents.invoka.eth`: its registry `0xFCaa…5C28`, the name, the registry's parent, a description (see [Your own agent](#your-own-agent)) | [registry](https://sepolia.etherscan.io/tx/0x6b0914f0ed51edc9b205c66e7bcd36607b8a9bacc1281bed1c2dbdcd30e19945), [name](https://sepolia.etherscan.io/tx/0xf19ec25b0c7fbff70c6c1b56dfd75c481cd73b5e5d842d82f8da671862916bd9), [parent](https://sepolia.etherscan.io/tx/0x889621e16d8402e5ca9059e903fc46a7031d21b50441199f8ea03b787d7f4b7b), [description](https://sepolia.etherscan.io/tx/0x64443777fde8a49e4d74851f7c294f024d67092dcc7be5218a8b82e8369e519f) |
+| 26–30 | `market.invoka.eth`: its registry `0x5E2c…DE9b`, its own resolver `0xab5b…c4c7`, the name, the registry's parent, and `xyz.invoka.market` on the parent (see [docs/market.md](market.md)) | [registry](https://sepolia.etherscan.io/tx/0xe0581564bda396be61e553fddd767a72ad996b6e57e0f8a1de5725570c96e375) · [resolver](https://sepolia.etherscan.io/tx/0xec1527a8c4888caa148693a55f6b340d4c6ddcc5981cafea9c1b9f8cc9cef8bf) · [name](https://sepolia.etherscan.io/tx/0xd9bbd305451ad60987b36913f59a03e76bde9dee4f4f52004bef5e54e2d526fb) · [parent](https://sepolia.etherscan.io/tx/0x76841e2fca6ef2d2c6e79436a4ff8da10b1f295ee603ac74e14aebcfb850ec7f) · [pointer](https://sepolia.etherscan.io/tx/0x35d1caedd20fc78e3be4c39b63948a13c8b2625e27575726a435d13663fc2725) |
+| 31 | `explain-tx.invoka.eth`'s 12 records, the roster with five services, the new code hash on every service | [0x1b42682d…](https://sepolia.etherscan.io/tx/0x1b42682db041cb34d8b27a70995e44910703f044a70d7efa20392d5b657aacbd) |
+| 32 | Register `explain-tx.invoka.eth` | [0xed29f208…](https://sepolia.etherscan.io/tx/0xed29f2085ad7773f94affaf5340edc280021c081c54d5fe8c2a1859eb10d593b) |
+| 33 | ERC-8004: register `explain-tx.invoka.eth` as agent #11680 | [0xacba7303…](https://sepolia.etherscan.io/tx/0xacba730394e24ec5a2210194a900939fcc244f040c29bf08c80758dc68f1b004) |
+| 34 | `explain-tx.invoka.eth`'s ENSIP-25 link, ENSIP-31 preference and Base Sepolia address | [0x8237283a…](https://sepolia.etherscan.io/tx/0x8237283a30145cfd49a9e1aeffc01569471be92bbbc89d3810ab71d4706117a4) |
+| 35 | The current code hash on every service (after the MS/MS and dose-response warnings) | [0x8c6ac860…](https://sepolia.etherscan.io/tx/0x8c6ac860468f1cde4eefc7af18493dcebb81726ad0ea0816ba74524214b60674) |
 
 Before `invoka.eth` was registered, the same commands ran on a test parent name on December 4, including three paid runs recorded by the agent on ENS: x402 USDC transfers on Base Sepolia for [gcms-compare](https://sepolia.basescan.org/tx/0xe6929649383d8ec102bc196d967dd68343ae33c37adbc8b42c0cc411ef2d2e44), [gcms-identify](https://sepolia.basescan.org/tx/0x273a874c8e3c315464dfb199ce9a1d778114c224657b828bfaf13cd8cdfb205c) and [gcms-profile over A2A](https://sepolia.basescan.org/tx/0x98e503179461876253d294a2eecdecc0a4e9929bf73189836cd11065b0c8ea61) ([report](https://invoka-iota.vercel.app/reports/c51411953eb64e1e)). That log is kept as history in [ens/deployments/sepolia-labagents.json](../ens/deployments/sepolia-labagents.json). Details and limits are in [docs/ens-agents.md](ens-agents.md).
 
@@ -324,7 +362,7 @@ Details, the access-control checks and the limits are in [docs/ens-agents.md](en
 api/   Python (FastAPI). GC-MS analysis, services, reports, ENS record builder, MCP endpoint at /mcp
 web/   Next.js. Lists services from ENS, shows their records and track record, runs them with uploads
 ens/   TypeScript (viem). Publishes records to ENS; CLI and MCP server that find and call services by name
-docs/  agents.md: how AI agents use this
+docs/  reference (this file), deployment, sponsor demo, ENS agents, AI agents, market
 ```
 
 ## Quick start (local)
@@ -437,7 +475,7 @@ Two ways, both in [docs/agents.md](agents.md):
   ```bash
   claude mcp add invoka -- pnpm --dir /path/to/invoka/ens mcp
   ```
-  Tools: `find_services`, `describe_service`, `run_service`.
+  Tools: `find_services`, `describe_service`, `check_service` (the four checks, never pays), `run_service`, `call_service` (third-party services).
 - **Service MCP endpoint (`api/`).** It is the URL in a service's `agent-endpoint[mcp]` record:
   ```bash
   claude mcp add --transport http gcms https://<api-host>/mcp
@@ -451,6 +489,9 @@ Two ways, both in [docs/agents.md](agents.md):
 | GET | `/services` | All service manifests |
 | GET | `/services/{label}` | One manifest (`agent-endpoint[web]`) |
 | POST | `/services/{label}/run` | Run with uploaded files (multipart `files`, `noise_threshold_percent`, `goal`, `user`) → report + result. x402 when paid |
+| POST | `/services/{label}/run-input` | Text-input services (explain-tx): `{"input": {"tx_hash": "0x…", "chain": "base"}, "goal": "...", "user": "0x…"}` → report. x402 when paid |
+| POST | `/services/{label}/run-demo` | The bundled synthetic sample (free) |
+| GET · POST | `/services/{label}/.well-known/agent-card.json` · `/services/{label}/a2a` | A2A Agent Card and JSON-RPC endpoint |
 | POST | `/services/{label}/run-from-urls` | Run with `{"file_urls": [...], "goal": "...", "user": "0x…"}` → report (add `"include_result": true` for the full result). x402 when paid |
 | GET | `/services/{label}/quote` | Price and the x402 requirements (`payment` is null when free) |
 | GET | `/users/{address}/reports` | Every run done for a signed-in user |
@@ -468,17 +509,16 @@ A paid reply carries `PAYMENT-RESPONSE` (base64 JSON with the settlement `transa
 
 ## Add a new service
 
-1. Add a `Service(...)` entry in `api/app/services.py` (label, title, description, file counts, price) and, if needed, its analysis code.
-2. Restart the API and run `pnpm publish-records` in `ens/`. The new subname, its records and the updated service list go on ENS.
+1. Add a `Service(...)` entry in `api/app/services.py` (label, title, description, file counts, price) and, if needed, its analysis code. If the code is in a new file, add it to the hashed files (see [ens-agents.md](ens-agents.md#code-hash)).
+2. Deploy, then from `ens/`: `pnpm publish-records` (records, roster and the new code hash on every service), `pnpm subnames --send` (register the name), `pnpm erc8004 --send` (its ERC-8004 identity) and `pnpm standards --send` (ENSIP-25/31 records). Dry-run each first by leaving out `--send`; `publish-records` takes `--dry-run`.
 
 ## Status and known limits
 
-- Services are records-only subnames (confirmed working on Sepolia). They are not tokens, so nobody else can own a service name under our parent.
-  Letting other teams own their own service names would use a UserRegistry (`setSubregistry` + `register`); the records stay the same.
+- Invoka's services are registered ENSv2 names in `invoka.eth`'s own UserRegistry, owned by the owner. Third-party services are registered in `market.invoka.eth`'s registry and owned by each seller's wallet ([docs/market.md](market.md)).
 - `agent-context` and `agent-endpoint[...]` follow ENSIP-26, which is still a draft.
 - Reports are stored as files on the API host. They prove what the service *says* it ran (hashes), not who ran it. Signing reports and recording them on chain is the next step.
 - `run-from-urls` downloads any public URL it is given. Before a public deployment, limit file size (`MAX_DOWNLOAD_MB`) and block private network addresses.
-- Payments are a plain ERC-20 transfer, checked after the fact. There is no escrow or refund: if a service takes the money and fails, the payment can be retried but not returned. Payments are tracked as files on the API host.
+- Payments are EIP-3009 authorizations settled by the x402 facilitator only after a run succeeds, so a failed run costs nothing. There is no escrow or refund after settlement. Payments are tracked as files on the API host.
 
 ## Publishing under another parent name
 

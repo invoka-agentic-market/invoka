@@ -9,8 +9,9 @@ How Invoka's agents live on ENSv2 (Sepolia): what is on chain, the commands that
 | Parent name | `invoka.eth` in the ENSv2 ETHRegistry `0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4`, owner `0x3bcb88c92F45035b401F592534f766E7aEdD3535` |
 | Subname registry | UserRegistry proxy `0xBb4a72aae6E70C63bd5c273dA1A938e48d2b23ce`, deployed through the VerifiableFactory with the salt the ENS docs use: `keccak256(abi.encode(keccak256("UserRegistry"), namehash, 0))` |
 | Resolver | PermissionedResolver `0x4B568140aA27D223065e61163f4127F73c9D1Fdf`, the same one for the parent and every agent |
-| ERC-8004 Identity Registry | `0x8004A818BFB912233c491871b3d84c89A494BD9e`, agents #11577 to #11580 and #11675 |
-| Agent names | `gcms-profile`, `gcms-identify`, `gcms-compare`, `ld50-fit` (owned by the payee) and `concierge` (owned by the buyer agent's wallet `0xa888841a5eF670Fe103BD050a6386800daAA8A94`) |
+| Namespaces | `agents.invoka.eth` for users' own buyer agents ([below](#per-user-agents)) and `market.invoka.eth` for third-party services ([market.md](market.md)), each with its own subname registry |
+| ERC-8004 Identity Registry | `0x8004A818BFB912233c491871b3d84c89A494BD9e`, agents #11577 to #11580, #11675 and #11680 |
+| Agent names | `gcms-profile`, `gcms-identify`, `gcms-compare`, `ld50-fit`, `explain-tx` (owned by the payee) and `concierge` (owned by the buyer agent's wallet `0xa888841a5eF670Fe103BD050a6386800daAA8A94`) |
 
 The ENSv2 addresses come from the deployment the ENS docs pin (ensdomains/contracts-v2, `contracts/docs/addresses/sepolia.md`). The repository's own `deployments/sepolia` folders are a different deployment.
 
@@ -57,7 +58,7 @@ Keep some SepoliaETH on `0xa888841a5eF670Fe103BD050a6386800daAA8A94`.
 
 ## Code hash
 
-`xyz.invoka.code` is the SHA-256 over `gcms.py`, `comparison.py`, `mona.py`, `pubchem.py`, `services.py`, `library.py` and `spectral_library/gcms_ei_library.json` in `api/app` (names and contents, in that order). The last file is the spectral library's sidecar and holds the library file's SHA-256, so the hash also pins the library version (`library.py` refuses a library file that does not match it). The A2A work added `agent-endpoint[a2a]` to the record set in `services.py`, so the hash changed from `9a18103d…` to `1730b9a7…`. `pnpm a2a --send` published the new hash together with the A2A records on December 4, after the live site served it. If any of those files changes again, run `pnpm publish-records --dry-run` and `pnpm publish-records`, then `verify`.
+`xyz.invoka.code` is the SHA-256 over `gcms.py`, `comparison.py`, `mona.py`, `pubchem.py`, `services.py`, `library.py`, `doseresponse.py`, `txexplain.py` and `spectral_library/gcms_ei_library.json` in `api/app` (names and contents, in that order; the list is in `code_sha256()` in `services.py`). The last file is the spectral library's sidecar and holds the library file's SHA-256, so the hash also pins the library version (`library.py` refuses a library file that does not match it). One hash covers every service, so any change to those files changes it on all of them. After such a deploy, run `pnpm publish-records --dry-run` and `pnpm publish-records` against the deployed API, then `verify`. Until the new hash is on ENS, or while ENS names code the live site does not run yet, the buyer agent refuses to pay: check 2 of its four checks.
 
 ## A2A
 
@@ -114,7 +115,7 @@ With `USER_AGENTS=1` on the web app, each signed-in user can have their own buye
 | Registrar hot wallet | [`0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC`](https://sepolia.etherscan.io/address/0x2E6d4c5a0E9dc97283Fb76686cF0aF4caF4290DC) (`ENS_REGISTRAR_KEY`). It holds no role on `invoka.eth`'s registry or resolver |
 | Each agent name | Owned by the user's wallet, with `ROLE_SET_RESOLVER` (and its admin) on its token: the user may point it at another resolver. It expires with `agents.invoka.eth` |
 | Each agent's resolver | Its own Permissioned Resolver, deployed by the registrar through the VerifiableFactory. Salt: `keccak256(abi.encode(keccak256("InvokaAgentResolver"), namehash, owner, agent))` |
-| Test agents | None on `invoka.eth` yet. The flow was tested end to end on December 4 under the earlier test parent name ([reference](reference.md#your-own-agent)) |
+| Test agents | `lab1.agents.invoka.eth`, the owner's own agent. The full flow was tested end to end on December 4 under the earlier test parent name ([reference](reference.md#your-own-agent)) |
 
 ### Why one resolver per name
 

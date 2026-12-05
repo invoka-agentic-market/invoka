@@ -30,11 +30,11 @@ name is configurable, not hardcoded.
 
 | ENS name | What it does | Input | Price |
 | --- | --- | --- | --- |
-| `gcms-profile.invoka.eth` | Finds and integrates chromatographic peaks; returns a peak table | 1 | 0.50 USDC |
-| `gcms-identify.invoka.eth` | Peaks plus compound identification from an offline spectral library, with PubChem names | 1 | 1.00 USDC |
-| `gcms-compare.invoka.eth` | Compares runs: alignment, correlation, matched peaks, PCA, verdict | 2–10 | 1.00 USDC |
+| `gcms-profile.invoka.eth` | Finds and integrates chromatographic peaks; returns a peak table | 1 mzML | 0.50 USDC |
+| `gcms-identify.invoka.eth` | Peaks plus compound identification from an offline spectral library, with PubChem names | 1 mzML | 1.00 USDC |
+| `gcms-compare.invoka.eth` | Compares runs: alignment, correlation, matched peaks, PCA, verdict | 2–10 mzML | 1.00 USDC |
 | `explain-tx.invoka.eth` | Explains any EVM transaction in plain English: who sent what to whom, the decoded call, token transfers, fee | a tx hash | 0.05 USDC |
-| `ld50-fit.invoka.eth` | Dose-response curve from counted outcomes: LD50/LC50 with a 95% confidence interval | 1–6 | 0.50 USDC |
+| `ld50-fit.invoka.eth` | Dose-response curve from counted outcomes: the 50% dose with a 95% confidence interval (an LD50/LC50 when the endpoint is death) | 1–6 CSV/Excel | 0.50 USDC |
 
 Buyer agent: `concierge.invoka.eth`. Third-party services: `<label>.market.invoka.eth`, listed
 on the app's Market page or with `pnpm --dir ens list-service` (see [docs/market.md](docs/market.md)).
@@ -65,9 +65,9 @@ on the app's Market page or with `pnpm --dir ens list-service` (see [docs/market
 - **Agent-to-agent access.** Every service is also an MCP tool and an A2A agent card, so an
   outside agent can discover, pay for and run an analysis without the web app.
 - **Real services.** `explain-tx` decodes transactions on Ethereum, Base and their testnets
-  (ERC-20/721, WETH, Uniswap routers, Multicall3, ENS, EIP-3009). GC-MS peak detection, identification against a 15,538-spectrum offline
-  library, and a probit/logit dose-response fit whose confidence intervals are checked
-  against base R's `glm`.
+  (ERC-20/721, WETH, Uniswap routers, Multicall3, ENS, EIP-3009). GC-MS peak detection and
+  identification against a 15,538-spectrum offline library, with a clear warning when a file
+  has no full-scan data. A probit/logit dose-response fit checked against base R's `glm`.
 
 ## Quick start (local)
 
@@ -89,7 +89,8 @@ pnpm install && pnpm dev
 Open http://localhost:3000. Services that ENS does not name yet appear only with
 `DRAFT_SERVICES=1`, marked "not on ENS yet".
 
-Tests: `cd api && .venv/bin/python -m pytest`, `pnpm --dir web build`, `pnpm --dir ens typecheck`.
+Tests: `cd api && .venv/bin/python -m pytest`, `pnpm --dir web build`, `pnpm --dir ens typecheck`,
+`pnpm --dir ens test`, and in `web/`: `node --test scripts/trust.test.mjs scripts/market.test.mjs scripts/user-agents.test.mjs`.
 
 ## Repository layout
 
