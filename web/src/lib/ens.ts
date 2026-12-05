@@ -86,6 +86,8 @@ export interface ServiceEntry {
   manifest: {
     title?: string;
     code_sha256?: string;
+    /** Which analysis runs behind the name: "gcms" or "doseresponse". */
+    kind?: string;
     input?: { mode?: "demo" | "upload"; min_files: number; max_files: number };
     endpoints?: { run: string; reports: string; run_from_urls?: string };
     payment?: { pay_to: string; amount: string } | null;

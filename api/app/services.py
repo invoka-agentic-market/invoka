@@ -149,6 +149,7 @@ def manifest(service: Service, settings: Settings) -> dict[str, Any]:
         "label": service.label,
         "title": service.title,
         "description": service.description,
+        "kind": service.kind,
         "code_sha256": code_sha256(),
         "input": {
             "mode": "demo" if settings.demo_only else "upload",

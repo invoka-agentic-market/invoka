@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useConnection } from "wagmi";
 import { AgentChat, type AgentAction } from "@/components/AgentChat";
 import { BuyerAgentCard } from "@/components/BuyerAgentCard";
+import { DoseResponseView } from "@/components/DoseResponseView";
 import { GcmsResultsView } from "@/components/GcmsResultsView";
 import { Markdown } from "@/components/Markdown";
 import { PrivateAnalysis } from "@/components/PrivateAnalysis";
@@ -20,7 +21,24 @@ import {
   short,
   type StepState,
 } from "@/components/ui";
+import { isDoseResponse } from "@/types/doseresponse";
 import type { GcmsApiResponse } from "@/types/gcms";
+
+/** What a service takes, for the file picker and its wording. */
+const MZML_UPLOAD = {
+  pattern: /\.mzml(\.gz)?$/i,
+  accept: ".mzml,.mzML,.gz",
+  hint: ".mzML · .mzML.gz",
+  rule: "(.mzML or .mzML.gz)",
+  rejected: "Only .mzML and .mzML.gz files are accepted.",
+};
+const TABLE_UPLOAD = {
+  pattern: /\.(csv|tsv|txt|tab|xlsx|xlsm)$/i,
+  accept: ".csv,.tsv,.txt,.tab,.xlsx,.xlsm",
+  hint: ".csv · .tsv · .xlsx",
+  rule: "(a CSV, TSV or Excel table)",
+  rejected: "Only CSV, TSV and Excel (.xlsx) files are accepted.",
+};
 
 interface ServiceEntry {
   name: string;
@@ -30,6 +48,7 @@ interface ServiceEntry {
   manifest: {
     title?: string;
     code_sha256?: string;
+    kind?: string;
     input?: { min_files: number; max_files: number };
   } | null;
   trackRecord: { runs: number; last_run_at: string | null } | null;
@@ -198,6 +217,7 @@ export default function HomePage() {
     () => directory?.services.find((s) => s.name === selected) ?? null,
     [directory, selected],
   );
+  const upload = service?.manifest?.kind === "doseresponse" ? TABLE_UPLOAD : MZML_UPLOAD;
   const minFiles = service?.manifest?.input?.min_files ?? 1;
   const maxFiles = service?.manifest?.input?.max_files ?? 10;
   const fileCountOk = files.length >= minFiles && files.length <= maxFiles;
@@ -222,8 +242,8 @@ export default function HomePage() {
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
-    const incoming = Array.from(list).filter((f) => /\.mzml(\.gz)?$/i.test(f.name));
-    if (incoming.length < list.length) setError("Only .mzML and .mzML.gz files are accepted.");
+    const incoming = Array.from(list).filter((f) => upload.pattern.test(f.name));
+    if (incoming.length < list.length) setError(upload.rejected);
     else setError(null);
     setFiles((prev) => {
       const names = new Set(prev.map((f) => f.name));
@@ -651,7 +671,7 @@ export default function HomePage() {
                 <h2 className="text-base font-semibold text-white">Your data and question</h2>
                 <p className="text-xs text-gray-400 mt-0.5">
                   {service
-                    ? `${service.manifest?.title ?? service.label} needs ${fileRule(minFiles, maxFiles)} (.mzML or .mzML.gz).`
+                    ? `${service.manifest?.title ?? service.label} needs ${fileRule(minFiles, maxFiles)} ${upload.rule}.`
                     : "Choose a service first."}
                 </p>
               </div>
@@ -674,11 +694,11 @@ export default function HomePage() {
               >
                 <span className="text-2xl" aria-hidden>⇪</span>
                 <span className="text-sm font-medium text-gray-200 mt-1">Drop files here or click to browse</span>
-                <span className="text-xs text-gray-500 mt-0.5">.mzML · .mzML.gz</span>
+                <span className="text-xs text-gray-500 mt-0.5">{upload.hint}</span>
                 <input
                   id="mzml-input"
                   type="file"
-                  accept=".mzml,.mzML,.gz"
+                  accept={upload.accept}
                   multiple
                   onChange={(e) => {
                     addFiles(e.target.files);
@@ -1033,7 +1053,11 @@ export default function HomePage() {
               </Card>
             )}
 
-            {tab === "data" && result && <GcmsResultsView response={result} />}
+            {tab === "data" && result && (
+              isDoseResponse(result)
+                ? <DoseResponseView response={result} />
+                : <GcmsResultsView response={result} />
+            )}
 
             {tab === "receipt" && (
               <Card className="p-6">

@@ -32,9 +32,14 @@ export const CATEGORIES: Category[] = [
     id: "lab-ld50",
     group: "Lab",
     name: "LD50",
-    summary: "Estimate the median lethal dose (LD50, also DL50) from dose–response data.",
-    outputs: ["Fitted dose–response curve", "LD50 with a confidence interval", "Logit or probit model, your choice"],
-    status: "soon",
+    summary: "Estimate the median lethal dose or concentration (LD50/LC50, also DL50/CL50) from dose–response data.",
+    outputs: [
+      "Fitted dose–response curve on a log-dose axis",
+      "LD50/LC50 with a 95% confidence interval",
+      "Probit and logit models, with a goodness-of-fit check",
+    ],
+    status: "live",
+    match: (label) => label.startsWith("ld50-") || label.startsWith("lc50-"),
   },
   {
     id: "forecast",
