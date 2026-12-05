@@ -147,8 +147,8 @@ export default async function Transparency() {
         )}
         {onEns.length > 0 && !ensOk && (
           <p className="text-xs text-amber-300">
-            “Update pending”: the running analysis code changed and its new hash is not on ENS yet. Until it is,
-            the buyer agent will not pay for that service.
+            “Update pending”: the analysis code running now changed after its hash was put on ENS. Publishing the
+            new hash to ENS makes them match again; until then the app marks these services “code changed”.
           </p>
         )}
         <div className="grid gap-3 md:grid-cols-2">
